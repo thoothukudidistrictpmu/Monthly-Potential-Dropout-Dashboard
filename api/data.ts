@@ -40,8 +40,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const targetGid = tabs[normalizedMonth] || tabs[month] || MONTH_TABS[normalizedMonth] || '419562693';
 
     const sheetRes = await fetch(
-      `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}`,
-      { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' } }
+      `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`,
+      {
+        headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' },
+        cache: 'no-store',
+      }
     );
 
     if (!sheetRes.ok) {
@@ -53,8 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     payload.availableMonths = availableMonths;
     payload.credentials = creds;
 
-    // Cache on Vercel Edge for 60 seconds, stale while revalidate 300 seconds
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=300');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     return res.status(200).json({ data: payload, cached: false, timestamp: Date.now() });
   } catch (error: any) {
     console.error('Vercel API error:', error);

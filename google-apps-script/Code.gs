@@ -135,7 +135,12 @@ function applySingleUpdate(ss, item) {
     return { success: false, error: 'Sheet "' + sheet.getName() + '" has no student data rows.' };
   }
 
-  var headerValues = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var headerRowNum = findHeaderRowIndex(sheet, lastRow, lastCol);
+  if (lastRow <= headerRowNum) {
+    return { success: false, error: 'Sheet "' + sheet.getName() + '" has no student data rows.' };
+  }
+
+  var headerValues = sheet.getRange(headerRowNum, 1, 1, lastCol).getValues()[0];
   var emisCol = findColumnIndex(headerValues, ['emis_id', 'emis id', 'emis number', 'emis'], 8);
   var nameCol = findColumnIndex(headerValues, ['student name', 'name of the student', 'student_name'], 6);
   var sNoCol = findColumnIndex(headerValues, ['s.no', 'sno', 'sl.no', 'tracker s.no', 'potential dropout tracker s.no'], 1);
@@ -145,7 +150,8 @@ function applySingleUpdate(ss, item) {
   var targetSNo = String(item.sNo || '').trim();
 
   // Read identification columns in bulk for fast matching
-  var dataRange = sheet.getRange(2, 1, lastRow - 1, Math.max(emisCol, nameCol, sNoCol)).getValues();
+  var dataStartRow = headerRowNum + 1;
+  var dataRange = sheet.getRange(dataStartRow, 1, lastRow - headerRowNum, Math.max(emisCol, nameCol, sNoCol)).getValues();
   var matchedRow = -1;
 
   // 1. Primary match: EMIS ID
@@ -153,7 +159,7 @@ function applySingleUpdate(ss, item) {
     for (var r = 0; r < dataRange.length; r++) {
       var rowEmis = normalizeId(dataRange[r][emisCol - 1]);
       if (rowEmis && rowEmis === targetEmis) {
-        matchedRow = r + 2; // 1-based sheet row index
+        matchedRow = r + dataStartRow; // 1-based sheet row index
         break;
       }
     }
@@ -165,7 +171,7 @@ function applySingleUpdate(ss, item) {
       var rowName = String(dataRange[r2][nameCol - 1] || '').trim().toLowerCase();
       var rowSNo = String(dataRange[r2][sNoCol - 1] || '').trim();
       if (rowName === targetName && (!targetSNo || rowSNo === targetSNo)) {
-        matchedRow = r2 + 2;
+        matchedRow = r2 + dataStartRow;
         break;
       }
     }
@@ -252,6 +258,18 @@ function findMonthSheet(ss, monthStr) {
   }
 
   return null;
+}
+
+function findHeaderRowIndex(sheet, lastRow, lastCol) {
+  var rowsToScan = Math.min(lastRow, 5);
+  var preview = sheet.getRange(1, 1, rowsToScan, lastCol).getValues();
+  for (var r = 0; r < preview.length; r++) {
+    var rowStr = preview[r].map(function (c) { return String(c || '').toLowerCase().trim(); }).join(' | ');
+    if (rowStr.indexOf('student name') !== -1 || rowStr.indexOf('emis_id') !== -1 || rowStr.indexOf('emis id') !== -1) {
+      return r + 1;
+    }
+  }
+  return 1;
 }
 
 function findColumnIndex(headers, expectedNames, fallbackCol) {

@@ -31,6 +31,7 @@ interface CounsellorSlicerViewProps {
   handleTransferDeptChange: (studentKey: string, newDept: string) => void;
   handleBrteRemarksChange: (studentKey: string, newRemarks: string) => void;
   handleDeptRemarksChange: (studentKey: string, newRemarks: string) => void;
+  onFieldBlur?: () => void;
   exportStudentsToExcel: (students: StudentRecord[], filename: string) => void;
   exportStudentsToWord: (students: StudentRecord[], title: string) => void;
 }
@@ -51,6 +52,7 @@ export function CounsellorSlicerView({
   handleTransferDeptChange,
   handleBrteRemarksChange,
   handleDeptRemarksChange,
+  onFieldBlur,
   exportStudentsToExcel,
   exportStudentsToWord,
 }: CounsellorSlicerViewProps) {
@@ -432,6 +434,7 @@ export function CounsellorSlicerView({
                           value={st.counsellorName || ''}
                           placeholder="Counsellor name..."
                           onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
+                          onBlur={onFieldBlur}
                           className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                           title="Counsellor Name (Column U in Google Sheet)"
                         />
@@ -444,6 +447,7 @@ export function CounsellorSlicerView({
                           value={st.counsellingDate || ''}
                           placeholder="Date..."
                           onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
+                          onBlur={onFieldBlur}
                           className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                           title="Counselling Given Date (Column V in Google Sheet)"
                         />
@@ -471,6 +475,7 @@ export function CounsellorSlicerView({
                           value={st.dropoutReason || ''}
                           placeholder="Dropout reason..."
                           onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
+                          onBlur={onFieldBlur}
                           className="w-full min-w-[180px] text-xs py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic"
                           title="Edit Dropout Reason"
                         />
@@ -501,6 +506,7 @@ export function CounsellorSlicerView({
                           value={st.brteRemarks || ''}
                           placeholder="BRTE / HM case study remarks..."
                           onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
+                          onBlur={onFieldBlur}
                           className="w-full min-w-[220px] max-w-sm text-xs py-1.5 px-2.5 rounded-lg border-2 border-cyan-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                           title="BRTE / HM Remarks (Case Study) [Column X in Google Sheet] — Wrap Text"
                         />
@@ -513,6 +519,7 @@ export function CounsellorSlicerView({
                           value={st.deptRemarks || ''}
                           placeholder="Department / counsellor remarks..."
                           onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
+                          onBlur={onFieldBlur}
                           className="w-full min-w-[220px] max-w-sm text-xs py-1.5 px-2.5 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                           title="Department / Counsellors Remarks [Column Y in Google Sheet] — Wrap Text"
                         />

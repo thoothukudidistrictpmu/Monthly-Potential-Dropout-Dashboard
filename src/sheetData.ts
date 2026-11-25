@@ -415,8 +415,16 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     };
   }
 
-  // Row 0 is the Header row
-  const headers = rows[0] || [];
+  // Auto-detect header row (supports Row 0 headers like Oct 2026 and Row 1 headers below a title banner like Nov 2026)
+  let headerRowIdx = 0;
+  for (let r = 0; r < Math.min(rows.length, 5); r++) {
+    const joined = (rows[r] || []).map(c => (c || '').toLowerCase().trim()).join(' | ');
+    if (joined.includes('student name') || joined.includes('emis_id') || joined.includes('emis id')) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+  const headers = rows[headerRowIdx] || [];
 
   // Helper to dynamically find column indices by header text with exact match priority
   const getColIdx = (exactMatches: string[], partialKeywords: string[], fallback: number): number => {
@@ -526,7 +534,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   let totalStatusNotUpdated = 0;
 
   // Data rows
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = headerRowIdx + 1; i < rows.length; i++) {
     const r = rows[i];
     const sNo = r[sNoIdx] || '';
     const blockRaw = r[blockIdx] || '';

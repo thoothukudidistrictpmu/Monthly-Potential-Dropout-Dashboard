@@ -95,8 +95,11 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
   try {
     const [sheetRes, creds] = await Promise.all([
       fetch(
-        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}`,
-        { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' } }
+        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`,
+        {
+          headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' },
+          cache: 'no-store',
+        }
       ),
       getOrFetchCredentials(),
     ]);
@@ -123,9 +126,11 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
 }
 
 app.get('/api/data', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
     const month = (req.query.month as string) || 'Sep 2026';
-    const result = await fetchSpreadsheetData(month, false);
+    const forceRefresh = req.query.refresh === 'true';
+    const result = await fetchSpreadsheetData(month, forceRefresh);
     res.json(result);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -133,6 +138,7 @@ app.get('/api/data', async (req, res) => {
 });
 
 app.post('/api/refresh', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
     const month = (req.query.month as string) || 'Sep 2026';
     const result = await fetchSpreadsheetData(month, true);

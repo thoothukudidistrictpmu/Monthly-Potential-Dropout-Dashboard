@@ -233,6 +233,7 @@ export default function App() {
   const [editedCounsellingDate, setEditedCounsellingDate] = useState<Record<string, string>>({});
   const [deptShowTransferMap, setDeptShowTransferMap] = useState<Record<string, boolean>>({});
   const [statusSaveNotice, setStatusSaveNotice] = useState<string | null>(null);
+  const [statusSaveIsError, setStatusSaveIsError] = useState<boolean>(false);
   const [sheetSyncUrl] = useState<string>(() => {
     try {
       return localStorage.getItem('thoothukudi_apps_script_url') || (import.meta as any).env?.VITE_APPS_SCRIPT_URL || '';
@@ -240,8 +241,18 @@ export default function App() {
       return '';
     }
   });
-  const [hasEnvSyncUrl, setHasEnvSyncUrl] = useState<boolean>(false);
   const syncTimersRef = useRef<Record<string, number>>({});
+  const statusNoticeTimerRef = useRef<number | null>(null);
+  const pendingSyncMapRef = useRef<Record<string, {
+    month: string;
+    studentKey: string;
+    emisId: string;
+    studentName: string;
+    sNo: string | number;
+    field: string;
+    value: string;
+    label: string;
+  }>>({});
 
   // Department Credentials (taken live from Google Sheet 'User and Password' tab with fallback)
   const [deptCredentials, setDeptCredentials] = useState<Record<string, DepartmentCredential>>(DEFAULT_DEPARTMENT_CREDENTIALS);
@@ -271,17 +282,23 @@ export default function App() {
     }).catch((err) => {
       console.warn('Error fetching live credentials from sheet:', err);
     });
-
-    // Check if backend already has GOOGLE_APPS_SCRIPT_URL configured in env
-    fetch('/api/sheet-sync')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((info) => {
-        if (info?.hasEnvUrl || info?.configured || info?.ok) {
-          setHasEnvSyncUrl(true);
-        }
-      })
-      .catch(() => {});
   }, []);
+
+  const showSaveNotice = (message: string, isError = false, durationMs = 3000) => {
+    if (statusNoticeTimerRef.current) {
+      window.clearTimeout(statusNoticeTimerRef.current);
+      statusNoticeTimerRef.current = null;
+    }
+    setStatusSaveIsError(isError);
+    setStatusSaveNotice(message);
+    if (durationMs > 0) {
+      statusNoticeTimerRef.current = window.setTimeout(() => {
+        setStatusSaveNotice(null);
+        setStatusSaveIsError(false);
+        statusNoticeTimerRef.current = null;
+      }, durationMs);
+    }
+  };
 
   // Department Login and Logout Handlers
   const handleDepartmentLoginSuccess = (deptKey: string, userId: string) => {
@@ -292,11 +309,11 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save auth state to localStorage', e);
     }
-    setStatusSaveNotice(`Authenticated as ${userId} for ${deptKey}`);
-    setTimeout(() => setStatusSaveNotice(null), 3000);
+    showSaveNotice(`Authenticated as ${userId} for ${deptKey}`, false, 3000);
   };
 
-  const handleDepartmentLogout = (deptKey: string) => {
+  const handleDepartmentLogout = async (deptKey: string) => {
+    await flushPendingSyncs(false);
     const updated = { ...authenticatedDepts, [deptKey]: false };
     setAuthenticatedDepts(updated);
     try {
@@ -304,8 +321,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save auth state to localStorage', e);
     }
-    setStatusSaveNotice(`Logged out of ${deptKey}`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
+    showSaveNotice(`Logged out of ${deptKey}`, false, 2500);
   };
 
   // Load saved status, dropout reasons, counselling, remarks, transfers, and counselling by from localStorage on mount/month change
@@ -391,8 +407,11 @@ export default function App() {
       // 1. Try server endpoint first
       try {
         const endpoint = isManualRefresh ? '/api/refresh' : '/api/data';
-        const url = `${endpoint}?month=${encodeURIComponent(monthToFetch)}`;
-        const res = await fetch(url, { method: isManualRefresh ? 'POST' : 'GET' });
+        const url = `${endpoint}?month=${encodeURIComponent(monthToFetch)}&_t=${Date.now()}`;
+        const res = await fetch(url, {
+          method: isManualRefresh ? 'POST' : 'GET',
+          cache: 'no-store',
+        });
         if (res.ok) {
           const contentType = res.headers.get('content-type') || '';
           if (contentType.includes('application/json')) {
@@ -424,8 +443,8 @@ export default function App() {
         else if (/nov/i.test(monthToFetch)) normalizedMonth = 'Nov 2026';
 
         const targetGid = liveTabs[normalizedMonth] || liveTabs[monthToFetch] || MONTH_TABS[normalizedMonth] || MONTH_TABS[monthToFetch] || '419562693';
-        const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}`;
-        const sheetRes = await fetch(directUrl);
+        const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`;
+        const sheetRes = await fetch(directUrl, { cache: 'no-store' });
         if (!sheetRes.ok) {
           throw new Error(`Google Sheet returned HTTP ${sheetRes.status} for sheet "${monthToFetch}".`);
         }
@@ -452,6 +471,199 @@ export default function App() {
     fetchData(false);
   }, []);
 
+  type PendingSyncItem = {
+    month: string;
+    studentKey: string;
+    emisId: string;
+    studentName: string;
+    sNo: string | number;
+    field: string;
+    value: string;
+    label: string;
+  };
+
+  const sendSyncItems = async (items: PendingSyncItem[], useKeepalive = false) => {
+    if (items.length === 0) return;
+
+    const activeWebhookUrl = sheetSyncUrl.trim();
+    const labelSummary = items.length === 1 ? items[0].label : `${items.length} updates`;
+
+    const requestBody =
+      items.length === 1
+        ? {
+            webhookUrl: activeWebhookUrl || undefined,
+            month: items[0].month,
+            emisId: items[0].emisId,
+            studentName: items[0].studentName,
+            sNo: items[0].sNo,
+            field: items[0].field,
+            value: items[0].value,
+          }
+        : {
+            webhookUrl: activeWebhookUrl || undefined,
+            updates: items.map((it) => ({
+              month: it.month,
+              emisId: it.emisId,
+              studentName: it.studentName,
+              sNo: it.sNo,
+              field: it.field,
+              value: it.value,
+            })),
+          };
+
+    try {
+      const res = await fetch('/api/sheet-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+        keepalive: useKeepalive,
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const json = contentType.includes('application/json') ? await res.json() : null;
+
+      if (res.ok && json?.success) {
+        if (!useKeepalive) {
+          showSaveNotice(`${labelSummary} synced to Google Sheet`, false, 3000);
+        }
+        return;
+      }
+
+      const errMsg =
+        json?.error ||
+        json?.results?.find((r: any) => !r?.success)?.error ||
+        `HTTP ${res.status}`;
+
+      // Fallback to direct Apps Script POST only if user stored a custom webhook URL
+      if (activeWebhookUrl) {
+        try {
+          const directPayload =
+            items.length === 1
+              ? {
+                  month: items[0].month,
+                  emisId: items[0].emisId,
+                  studentName: items[0].studentName,
+                  sNo: items[0].sNo,
+                  field: items[0].field,
+                  value: items[0].value,
+                }
+              : {
+                  updates: items.map((it) => ({
+                    month: it.month,
+                    emisId: it.emisId,
+                    studentName: it.studentName,
+                    sNo: it.sNo,
+                    field: it.field,
+                    value: it.value,
+                  })),
+                };
+          await fetch(activeWebhookUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(directPayload),
+            keepalive: useKeepalive,
+          });
+          if (!useKeepalive) {
+            showSaveNotice(`${labelSummary} sent to Google Sheet`, false, 3000);
+          }
+          return;
+        } catch {
+          // fall through to error notice
+        }
+      }
+
+      if (!useKeepalive) {
+        showSaveNotice(`Sheet sync failed (${errMsg}) — saved on this device only`, true, 5000);
+      }
+    } catch (err: any) {
+      if (activeWebhookUrl) {
+        try {
+          const directPayload =
+            items.length === 1
+              ? {
+                  month: items[0].month,
+                  emisId: items[0].emisId,
+                  studentName: items[0].studentName,
+                  sNo: items[0].sNo,
+                  field: items[0].field,
+                  value: items[0].value,
+                }
+              : {
+                  updates: items.map((it) => ({
+                    month: it.month,
+                    emisId: it.emisId,
+                    studentName: it.studentName,
+                    sNo: it.sNo,
+                    field: it.field,
+                    value: it.value,
+                  })),
+                };
+          await fetch(activeWebhookUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(directPayload),
+            keepalive: useKeepalive,
+          });
+          if (!useKeepalive) {
+            showSaveNotice(`${labelSummary} sent to Google Sheet`, false, 3000);
+          }
+          return;
+        } catch {
+          // fall through to error notice
+        }
+      }
+      if (!useKeepalive) {
+        showSaveNotice(
+          `Sheet sync error (${err?.message || 'network failure'}) — saved on this device only`,
+          true,
+          5000
+        );
+      }
+    }
+  };
+
+  const flushPendingSyncs = async (useKeepalive = false) => {
+    const entries = Object.entries(pendingSyncMapRef.current);
+    if (entries.length === 0) return;
+
+    const itemsToSend: PendingSyncItem[] = [];
+    for (const [timerKey, item] of entries) {
+      if (syncTimersRef.current[timerKey]) {
+        window.clearTimeout(syncTimersRef.current[timerKey]);
+        delete syncTimersRef.current[timerKey];
+      }
+      delete pendingSyncMapRef.current[timerKey];
+      itemsToSend.push(item);
+    }
+
+    if (!useKeepalive) {
+      const labelSummary = itemsToSend.length === 1 ? itemsToSend[0].label : `${itemsToSend.length} updates`;
+      showSaveNotice(`Saving ${labelSummary} to Google Sheet...`, false, 0);
+    }
+
+    await sendSyncItems(itemsToSend, useKeepalive);
+  };
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      void flushPendingSyncs(true);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingSyncs(true);
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [sheetSyncUrl]);
+
   // Sync a single edited field back to Google Sheet via Apps Script Web App
   const syncFieldToSheet = (
     studentKey: string,
@@ -460,74 +672,44 @@ export default function App() {
     label: string,
     debounceMs = 0
   ) => {
+    const targetStudent = (data?.students || []).find(
+      (s: StudentRecord) => (s.emisId || String(s.sNo)) === studentKey
+    );
+    if (!targetStudent) return;
+
     const timerKey = `${selectedMonth}:${studentKey}:${field}`;
     if (syncTimersRef.current[timerKey]) {
       window.clearTimeout(syncTimersRef.current[timerKey]);
+      delete syncTimersRef.current[timerKey];
     }
 
-    const executeSync = async () => {
-      const targetStudent = (data?.students || []).find(
-        (s: StudentRecord) => (s.emisId || String(s.sNo)) === studentKey
-      );
-      if (!targetStudent) return;
-
-      const activeWebhookUrl = sheetSyncUrl.trim();
-      if (!activeWebhookUrl && !hasEnvSyncUrl) {
-        return; // Local save only until user connects Apps Script Web App URL
-      }
-
-      try {
-        const res = await fetch('/api/sheet-sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            webhookUrl: activeWebhookUrl || undefined,
-            month: selectedMonth,
-            emisId: targetStudent.emisId || '',
-            studentName: targetStudent.studentName || '',
-            sNo: targetStudent.sNo || '',
-            field,
-            value,
-          }),
-        });
-        const json = await res.json();
-        if (json?.success) {
-          setStatusSaveNotice(`${label} synced to Google Sheet`);
-          setTimeout(() => setStatusSaveNotice(null), 2500);
-        } else {
-          setStatusSaveNotice(`Saved locally (Sheet sync: ${json?.error || 'failed'})`);
-          setTimeout(() => setStatusSaveNotice(null), 3500);
-        }
-      } catch {
-        // Fallback: if static host without /api/sheet-sync, fire direct POST with no-cors
-        if (activeWebhookUrl) {
-          try {
-            await fetch(activeWebhookUrl, {
-              method: 'POST',
-              mode: 'no-cors',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({
-                month: selectedMonth,
-                emisId: targetStudent.emisId || '',
-                studentName: targetStudent.studentName || '',
-                sNo: targetStudent.sNo || '',
-                field,
-                value,
-              }),
-            });
-            setStatusSaveNotice(`${label} sent to Google Sheet`);
-            setTimeout(() => setStatusSaveNotice(null), 2500);
-          } catch {
-            // Keep local save
-          }
-        }
-      }
+    const item: PendingSyncItem = {
+      month: selectedMonth,
+      studentKey,
+      emisId: targetStudent.emisId || '',
+      studentName: targetStudent.studentName || '',
+      sNo: targetStudent.sNo || '',
+      field,
+      value,
+      label,
     };
 
     if (debounceMs > 0) {
-      syncTimersRef.current[timerKey] = window.setTimeout(executeSync, debounceMs);
+      pendingSyncMapRef.current[timerKey] = item;
+      showSaveNotice(`Pending sync: ${label}...`, false, 0);
+      syncTimersRef.current[timerKey] = window.setTimeout(() => {
+        delete syncTimersRef.current[timerKey];
+        const latestItem = pendingSyncMapRef.current[timerKey];
+        delete pendingSyncMapRef.current[timerKey];
+        if (latestItem) {
+          showSaveNotice(`Saving ${latestItem.label} to Google Sheet...`, false, 0);
+          void sendSyncItems([latestItem], false);
+        }
+      }, debounceMs);
     } else {
-      void executeSync();
+      delete pendingSyncMapRef.current[timerKey];
+      showSaveNotice(`Saving ${label} to Google Sheet...`, false, 0);
+      void sendSyncItems([item], false);
     }
   };
 
@@ -541,8 +723,6 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save to localStorage', e);
     }
-    setStatusSaveNotice(`Present Status updated`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
     syncFieldToSheet(studentKey, 'status', newStatus, 'Present Status', 0);
   };
 
@@ -556,9 +736,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save to localStorage', e);
     }
-    setStatusSaveNotice(`Dropout Reason saved`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'dropoutReason', newReason, 'Dropout Reason', 800);
+    syncFieldToSheet(studentKey, 'dropoutReason', newReason, 'Dropout Reason', 600);
   };
 
   // Handle editing of Counselling Needed (Yes / No) by department officials
@@ -571,8 +749,6 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save to localStorage', e);
     }
-    setStatusSaveNotice(`Counselling status updated (${newCounselling})`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
     syncFieldToSheet(studentKey, 'counsellingRequired', newCounselling, 'Counselling Required', 0);
   };
 
@@ -586,9 +762,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save to localStorage', e);
     }
-    setStatusSaveNotice(`Remarks saved`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'deptRemarks', newRemarks, 'Department Remarks', 800);
+    syncFieldToSheet(studentKey, 'deptRemarks', newRemarks, 'Department Remarks', 600);
   };
 
   // Handle request to transfer cases between departments (Column Q)
@@ -601,8 +775,6 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save transfer request to localStorage', e);
     }
-    setStatusSaveNotice(newDept ? `Case transfer request submitted to ${newDept}` : `Transfer request cleared`);
-    setTimeout(() => setStatusSaveNotice(null), 3000);
     syncFieldToSheet(studentKey, 'transferRequestDept', newDept, 'Transfer Request', 0);
   };
 
@@ -616,8 +788,6 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save counsellor to localStorage', e);
     }
-    setStatusSaveNotice(newCounsellor ? `Counsellor assigned: ${newCounsellor}` : `Counsellor assignment cleared`);
-    setTimeout(() => setStatusSaveNotice(null), 3000);
     syncFieldToSheet(studentKey, 'counsellingBy', newCounsellor, 'Counselling By', 0);
   };
 
@@ -631,9 +801,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save counsellor name to localStorage', e);
     }
-    setStatusSaveNotice(newName ? `Counsellor name: ${newName}` : `Counsellor name cleared`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'counsellorName', newName, 'Counsellor Name', 800);
+    syncFieldToSheet(studentKey, 'counsellorName', newName, 'Counsellor Name', 600);
   };
 
   // Handle updating counselling date (Column V)
@@ -641,14 +809,12 @@ export default function App() {
     const updated = { ...editedCounsellingDate, [studentKey]: newDate };
     setEditedCounsellingDate(updated);
     try {
-      const storageKey = `thoothukudi_counsel_date_${selectedMonth}`;
+      const storageKey = `thoothukudi_counselling_date_${selectedMonth}`;
       localStorage.setItem(storageKey, JSON.stringify(updated));
     } catch (e) {
       console.warn('Could not save counselling date to localStorage', e);
     }
-    setStatusSaveNotice(newDate ? `Counselling date: ${newDate}` : `Counselling date cleared`);
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'counsellingDate', newDate, 'Counselling Date', 800);
+    syncFieldToSheet(studentKey, 'counsellingDate', newDate, 'Counselling Date', 600);
   };
 
   // Handle updating BRTE / HM Remarks (Case Study) [Column X]
@@ -661,9 +827,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save BRTE remarks to localStorage', e);
     }
-    setStatusSaveNotice('BRTE / HM Remarks (Col X) saved');
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'brteRemarks', newRemarks, 'BRTE / HM Remarks (Col X)', 800);
+    syncFieldToSheet(studentKey, 'brteRemarks', newRemarks, 'BRTE / HM Remarks', 600);
   };
 
   // Handle updating Department / Counsellors Remarks [Column Y]
@@ -676,9 +840,7 @@ export default function App() {
     } catch (e) {
       console.warn('Could not save Department remarks to localStorage', e);
     }
-    setStatusSaveNotice('Department / Counsellors Remarks (Col Y) saved');
-    setTimeout(() => setStatusSaveNotice(null), 2500);
-    syncFieldToSheet(studentKey, 'deptRemarks', newRemarks, 'Dept Remarks (Col Y)', 800);
+    syncFieldToSheet(studentKey, 'deptRemarks', newRemarks, 'Department / Counsellors Remarks', 600);
   };
 
   // Merge loaded students with department official edits (Status, Dropout Reason, Counselling, Remarks, Transfers, Counsellor)
@@ -1101,8 +1263,18 @@ export default function App() {
 
       {/* Status save notice toast */}
       {statusSaveNotice && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 border border-slate-700 animate-bounce">
-          <Check className="w-4 h-4 text-emerald-400" />
+        <div
+          className={`fixed bottom-5 right-5 z-50 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 border ${
+            statusSaveIsError
+              ? 'bg-rose-900 border-rose-500'
+              : 'bg-slate-900 border-slate-700'
+          }`}
+        >
+          {statusSaveIsError ? (
+            <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
           <span>{statusSaveNotice}</span>
         </div>
       )}
@@ -1262,10 +1434,11 @@ export default function App() {
               <select
                 id="month-select"
                 value={selectedMonth}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const newMonth = e.target.value;
+                  await flushPendingSyncs(false);
                   setSelectedMonth(newMonth);
-                  fetchData(false, newMonth);
+                  await fetchData(false, newMonth);
                 }}
                 className="text-base sm:text-lg font-black text-white bg-transparent focus:outline-none cursor-pointer pr-1"
                 title="Select month sheet tab"
@@ -1283,7 +1456,10 @@ export default function App() {
 
             {/* Refresh Button */}
             <button
-              onClick={() => fetchData(true)}
+              onClick={async () => {
+                await flushPendingSyncs(false);
+                await fetchData(true);
+              }}
               disabled={refreshing}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold shadow-md transition-all active:translate-y-0.5 cursor-pointer ${
                 refreshing
@@ -3016,6 +3192,7 @@ export default function App() {
                                   value={st.counsellorName || ''}
                                   placeholder="Counsellor name..."
                                   onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
                                   className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                   title="Counsellor Name (Column U in Google Sheet)"
                                 />
@@ -3028,6 +3205,7 @@ export default function App() {
                                   value={st.counsellingDate || ''}
                                   placeholder="Date..."
                                   onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
                                   className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                   title="Counselling Given Date (Column V in Google Sheet)"
                                 />
@@ -3055,6 +3233,7 @@ export default function App() {
                                   value={st.dropoutReason || ''}
                                   placeholder="Dropout reason..."
                                   onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
                                   className="w-full min-w-[150px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                   title="Dropout Reason"
                                 />
@@ -3086,6 +3265,7 @@ export default function App() {
                                   value={st.brteRemarks || ''}
                                   placeholder="BRTE / HM Case Study..."
                                   onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
                                   className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                   title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
                                 />
@@ -3098,6 +3278,7 @@ export default function App() {
                                   value={st.deptRemarks || ''}
                                   placeholder="Dept / Counsellor Remarks..."
                                   onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
                                   className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                   title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
                                 />
@@ -3177,6 +3358,7 @@ export default function App() {
                 handleStatusChange={handleStatusChange}
                 handleBrteRemarksChange={handleBrteRemarksChange}
                 handleDeptRemarksChange={handleDeptRemarksChange}
+                onFieldBlur={() => void flushPendingSyncs(false)}
                 exportStudentsToExcel={exportStudentsToExcel}
                 exportStudentsToWord={exportStudentsToWord}
               />
@@ -3772,6 +3954,7 @@ export default function App() {
                                     value={st.counsellorName || ''}
                                     placeholder="Counsellor name..."
                                     onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                     title="Counsellor Name (Column U in Google Sheet)"
                                   />
@@ -3784,6 +3967,7 @@ export default function App() {
                                     value={st.counsellingDate || ''}
                                     placeholder="Date..."
                                     onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                     title="Counselling Given Date (Column V in Google Sheet)"
                                   />
@@ -3811,6 +3995,7 @@ export default function App() {
                                     value={st.dropoutReason || ''}
                                     placeholder="Enter dropout reason..."
                                     onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] text-sm py-1.5 px-3 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic"
                                     title="Edit Dropout Reason"
                                   />
@@ -3843,6 +4028,7 @@ export default function App() {
                                     value={st.brteRemarks || ''}
                                     placeholder="BRTE / HM Case Study..."
                                     onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                     title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
                                   />
@@ -3855,6 +4041,7 @@ export default function App() {
                                     value={st.deptRemarks || ''}
                                     placeholder="Enter department remarks..."
                                     onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                     title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
                                   />
@@ -4312,6 +4499,7 @@ export default function App() {
                                     value={st.counsellorName || ''}
                                     placeholder="Counsellor name..."
                                     onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                     title="Counsellor Name (Column U in Google Sheet)"
                                   />
@@ -4324,6 +4512,7 @@ export default function App() {
                                     value={st.counsellingDate || ''}
                                     placeholder="Date..."
                                     onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
                                     title="Counselling Given Date (Column V in Google Sheet)"
                                   />
@@ -4351,6 +4540,7 @@ export default function App() {
                                     value={st.dropoutReason || ''}
                                     placeholder="Enter dropout reason..."
                                     onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] text-sm py-1.5 px-3 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic"
                                     title="Edit Dropout Reason"
                                   />
@@ -4381,6 +4571,7 @@ export default function App() {
                                     value={st.brteRemarks || ''}
                                     placeholder="BRTE / HM Case Study..."
                                     onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                     title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
                                   />
@@ -4393,6 +4584,7 @@ export default function App() {
                                     value={st.deptRemarks || ''}
                                     placeholder="Enter department remarks..."
                                     onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
                                     className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
                                     title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
                                   />
