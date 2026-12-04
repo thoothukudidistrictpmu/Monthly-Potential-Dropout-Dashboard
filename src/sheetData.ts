@@ -10,34 +10,77 @@ export const MONTH_TABS: Record<string, string> = {
   'Oct 2026': '161222471',
   'October 2026': '161222471',
   'Oct 26': '161222471',
-  'Nov 2026': '1738482331',
-  'November 2026': '1738482331',
-  'Nov 26': '1738482331',
+  'Nov 2026': '1041272865',
+  'November 2026': '1041272865',
+  'Nov 26': '1041272865',
 };
 
-export const AVAILABLE_MONTHS = ['Sep 2026', 'Oct 2026', 'Nov 2026'];
+export const DEPARTMENT_TABS: Record<string, string> = {
+  'Health Dept': '1239104642',
+  'Fisheries Dept': '1845801931',
+  'Labour Dept': '1379031011',
+  'Social Welfare Dept': '901467472',
+  'DCPO': '721880535',
+  'Revenue Dept': '1062570814',
+  'DDRO': '640272322',
+  'DSE': '886749626',
+  'ICTC Counsellors': '1900677371',
+  'PAD': '653439129',
+};
 
-export async function fetchLiveMonthTabs(): Promise<{ tabs: Record<string, string>; availableMonths: string[] }> {
+export const AVAILABLE_MONTHS = ['Oct 2026', 'Nov 2026'];
+
+const MONTH_NAME_REGEX = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
+
+export async function fetchLiveMonthTabs(): Promise<{
+  tabs: Record<string, string>;
+  availableMonths: string[];
+  departmentTabs: Record<string, string>;
+}> {
   try {
     const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/htmlview`, {
       headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }
     });
     if (!res.ok) {
-      return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS };
+      return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS, departmentTabs: DEPARTMENT_TABS };
     }
     const html = await res.text();
     const regex = /items\.push\(\{name:\s*\"([^\"]+)\"[^}]*gid:\s*\"?([0-9]+)\"?/g;
     const tabs: Record<string, string> = { ...MONTH_TABS };
+    const departmentTabs: Record<string, string> = { ...DEPARTMENT_TABS };
     const monthList: string[] = [];
     let match;
 
-    const nonMonthKeywords = ['user and password', 'dashboard', 'category reference', 'control room', 'counsellor profiles'];
+    const nonMonthKeywords = [
+      'user and password',
+      'dashboard',
+      'category reference',
+      'control room',
+      'counsellor profiles',
+      'health',
+      'labour',
+      'fisheries',
+      'social welfare',
+      'revenue',
+      'dcpo',
+      'ictc',
+      'pad',
+      'ddro',
+      'dse',
+      'lists',
+    ];
 
     while ((match = regex.exec(html)) !== null) {
       const rawName = match[1].trim();
       const gid = match[2].trim();
       const lower = rawName.toLowerCase();
-      if (nonMonthKeywords.some(keyword => lower.includes(keyword))) continue;
+
+      if (nonMonthKeywords.some(keyword => lower.includes(keyword)) || !MONTH_NAME_REGEX.test(rawName)) {
+        if (lower !== 'dcpo counsellors') {
+          departmentTabs[rawName] = gid;
+        }
+        continue;
+      }
 
       let stdName = rawName;
       if (/sep/i.test(rawName)) stdName = 'Sep 2026';
@@ -54,13 +97,13 @@ export async function fetchLiveMonthTabs(): Promise<{ tabs: Record<string, strin
     }
 
     if (monthList.length === 0) {
-      monthList.push('Sep 2026', 'Oct 2026');
+      monthList.push('Oct 2026', 'Nov 2026');
     }
 
-    return { tabs, availableMonths: monthList };
+    return { tabs, availableMonths: monthList, departmentTabs };
   } catch (err) {
     console.warn('Error fetching live tabs:', err);
-    return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS };
+    return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS, departmentTabs: DEPARTMENT_TABS };
   }
 }
 
@@ -110,20 +153,18 @@ export interface DepartmentCredential {
 export const DEFAULT_DEPARTMENT_CREDENTIALS: Record<string, DepartmentCredential> = {
   'Health Department': { departmentName: 'Health Department', userId: 'health_dept', password: 'Heal@123' },
   'Labour Department': { departmentName: 'Labour Department', userId: 'labour_dept', password: 'Labo@123' },
-  'DCPO': { departmentName: 'District Child Protection', userId: 'childprotection_dept', password: 'Chil@123' },
+  'DCPO': { departmentName: 'DCPO', userId: 'childprotection_dept', password: 'Chil@123' },
   'Social Welfare': { departmentName: 'Social Welfare Department', userId: 'socialwelfare_dept', password: 'Soci@123' },
   'Fisheries Department': { departmentName: 'Fisheries Department', userId: 'fisheries_dept', password: 'Fish@123' },
   'Revenue Department': { departmentName: 'Revenue Department', userId: 'revenue_dept', password: 'Reve@123' },
   'DDRO': { departmentName: 'DDRO', userId: 'ddro_dept', password: 'Ddro@123' },
   'DSE': { departmentName: 'DSE', userId: 'dse_dept', password: 'Dsep@123' },
-  'DCPO Counsellors': { departmentName: 'DCPO Counsellors', userId: 'dcpo_coun', password: 'dcpo@123' },
   'ICTC Counsellors': { departmentName: 'ICTC Counsellors', userId: 'ictc_coun', password: 'ictc@123' },
   'PAD Counsellors': { departmentName: 'PAD Counsellors', userId: 'pad_coun', password: 'pad@123' },
 };
 
 export function matchDepartmentToSlicer(rawName: string): string | null {
   const clean = rawName.toLowerCase().trim();
-  if (clean.includes('dcpo') && (clean.includes('counsellor') || clean.includes('counselor'))) return 'DCPO Counsellors';
   if (clean.includes('ictc') && (clean.includes('counsellor') || clean.includes('counselor'))) return 'ICTC Counsellors';
   if (clean.includes('pad') && (clean.includes('counsellor') || clean.includes('counselor'))) return 'PAD Counsellors';
   if (clean === 'ictc') return 'ICTC Counsellors';
@@ -249,6 +290,16 @@ export interface StudentRecord {
   brteRemarks: string;
   deptRemarks: string;
   remarks: string;
+  reAdmitted?: string;
+  problemIdentification?: string;
+  presentHealthSituation?: string;
+  fitForSchool?: string;
+  involvedInLabour?: string;
+  involvedInFishing?: string;
+  whereEmployed?: string;
+  typeOfCounselling?: string;
+  actionTakenRemarks?: string;
+  counsellingYN?: string;
   customFields?: Record<string, string>;
 }
 
@@ -494,24 +545,34 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const addressIdx = getColIdx(['address', 'residential address'], ['address'], 12);
   const contactIdx = getColIdx(['contact no', 'contact number', 'phone', 'mobile'], ['contact', 'phone'], 13);
   const repeaterIdx = getColIdx(['repeater or not', 'repeater status', 'repeater'], ['repeater'], 14);
-  const lineDeptIdx = getColIdx(['line department', 'line dept'], ['department', 'dept'], 15);
-  const dropoutReasonIdx = getColIdx(['dropout reason', 'reason for dropout'], ['dropout reason', 'reason'], 16);
-  const transferDeptIdx = getColIdx(['request to transfer department', 'request to transfer', 'transfer department', 'transfer to department', 'transfer dept', 'request to change cases'], ['transfer'], 17);
-  const counsellingIdx = getColIdx(['counselling required', 'counsellingrequired', 'counselling needed', 'counselling\nrequired', 'counselling'], ['counselling required', 'counsellingrequired'], 18);
-  const counsellingByIdx = getColIdx(['counselling by', 'counselled by'], ['counselling by'], 19);
-  const counsellorNameIdx = getColIdx(['counsellor name', 'counsellor', 'counselor name', 'counselor'], ['counsellor name', 'counsellor'], 20);
-  const counsellingDateIdx = getColIdx(['counselling given date', 'counselling date', 'counseling date', 'date of counselling', 'given date'], ['counselling given date', 'given date', 'counselling date'], 21);
-  const statusIdx = getColIdx(['present status', 'status', 'current status'], ['present status', 'status'], 22);
-  const brteRemarksIdx = getColIdx(['brte / hm remarks ( case study)', 'brte / hm remarks (case study)', 'brte / hm remarks', 'brte remarks', 'case study', 'hm remarks'], ['brte', 'case study'], 23);
-  const deptRemarksIdx = getColIdx(['department / counsellors remarks', 'department remarks', 'counsellors remarks', 'counsellor remarks'], ['department / counsellors', 'counsellor remarks', 'counsellors remarks'], 24);
+  const lineDeptIdx = getColIdx(['line department', 'line dept'], ['department', 'dept'], 17);
+  const dropoutReasonIdx = getColIdx(['dropout reason', 'reason for dropout'], ['dropout reason', 'reason'], 15);
+  const transferDeptIdx = getColIdx(['request to transfer department', 'transfer to other dept', 'request to transfer', 'transfer department', 'transfer to department', 'transfer dept', 'request to change cases'], ['transfer'], 18);
+  const counsellingIdx = getColIdx(['counselling required', 'counsellingrequired', 'counselling needed', 'counselling\nrequired', 'counselling', 'counsellor'], ['counselling required', 'counsellingrequired'], 16);
+  const counsellingByIdx = getColIdx(['counselling by', 'counselled by'], ['counselling by'], -1);
+  const counsellorNameIdx = getColIdx(['counsellor name', 'counselor name'], ['counsellor name', 'counselor name'], -1);
+  const counsellingDateIdx = getColIdx(['date of counselling', 'counselling given date', 'counselling date', 'counseling date', 'date of counseling'], ['date of counselling', 'counselling given date', 'counselling date'], -1);
+  const statusIdx = getColIdx(['present status', 'status', 'current status'], ['present status', 'status'], 19);
+  const brteRemarksIdx = getColIdx(['brte / hm remarks ( case study)', 'brte / hm remarks (case study)', 'brte / hm remarks', 'brte remarks', 'case study', 'hm remarks'], ['brte', 'case study'], 20);
+  const deptRemarksIdx = getColIdx(['action taken / remarks', 'department / counsellors remarks', 'department remarks', 'counsellors remarks', 'counsellor remarks'], ['action taken', 'department / counsellors', 'counsellor remarks', 'counsellors remarks'], 21);
+  const reAdmittedIdx = getColIdx(['re-admitted', 'readmitted', 're admitted'], ['re-admitted', 'readmitted'], -1);
+  const problemIdentIdx = getColIdx(['problem identification'], ['problem identification'], -1);
+  const presentHealthIdx = getColIdx(['present health situation'], ['present health'], -1);
+  const fitForSchoolIdx = getColIdx(['fit for school'], ['fit for school'], -1);
+  const involvedLabourIdx = getColIdx(['involved in labour or employment', 'involved in labour'], ['involved in labour'], -1);
+  const involvedFishingIdx = getColIdx(['involved in fishing'], ['involved in fishing'], -1);
+  const whereEmployedIdx = getColIdx(['where employed'], ['where employed'], -1);
+  const typeOfCounsellingIdx = getColIdx(['type of counselling'], ['type of counselling'], -1);
   const remarksIdx = deptRemarksIdx;
 
   const knownIndices = new Set([
     sNoIdx, divisionIdx, talukIdx, blockIdx, schoolIdx, categoryIdx, emisIdx,
     nameIdx, genderIdx, stdIdx, secIdx, absentDaysIdx, addressIdx, contactIdx, repeaterIdx,
     lineDeptIdx, dropoutReasonIdx, transferDeptIdx, counsellingIdx, counsellingByIdx,
-    counsellorNameIdx, counsellingDateIdx, statusIdx, brteRemarksIdx, deptRemarksIdx, remarksIdx
-  ]);
+    counsellorNameIdx, counsellingDateIdx, statusIdx, brteRemarksIdx, deptRemarksIdx, remarksIdx,
+    reAdmittedIdx, problemIdentIdx, presentHealthIdx, fitForSchoolIdx,
+    involvedLabourIdx, involvedFishingIdx, whereEmployedIdx, typeOfCounsellingIdx,
+  ].filter(idx => idx >= 0));
 
   const students: StudentRecord[] = [];
   const blockCounts: Record<string, number> = {};
@@ -703,6 +764,35 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       }
     }
 
+    const rawReAdmitted = reAdmittedIdx >= 0 ? (r[reAdmittedIdx] || '').trim() : '';
+    const reAdmittedLower = rawReAdmitted.toLowerCase();
+    const derivedReAdmitted =
+      reAdmittedLower === 'y' || reAdmittedLower === 'yes'
+        ? 'Yes'
+        : reAdmittedLower === 'n' || reAdmittedLower === 'no'
+        ? 'No'
+        : isReEnrolled
+        ? 'Yes'
+        : rLower === 'dropped out' || rLower === 'not willing to rejoin'
+        ? 'No'
+        : '';
+
+    const derivedCounsellingYN =
+      qLower === 'y' || qLower === 'yes' || isCounsellingNeeded
+        ? 'Yes'
+        : qLower === 'n' || qLower === 'no'
+        ? 'No'
+        : '';
+
+    const rawTransfer = (r[transferDeptIdx] || '').trim();
+    const normalizedTransfer = /district child protection/i.test(rawTransfer) ? 'DCPO' : rawTransfer;
+    const toYesNo = (rawVal: string) => {
+      const c = rawVal.trim().toLowerCase();
+      if (c === 'y' || c === 'yes') return 'Yes';
+      if (c === 'n' || c === 'no') return 'No';
+      return rawVal.trim();
+    };
+
     students.push({
       sNo: parseInt(sNo, 10) || students.length + 1,
       division,
@@ -721,13 +811,13 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       repeaterStatus: repeaterVal || 'Not updated',
       isRepeater,
       lineDept: assignedDept,
-      dropoutReason: r[dropoutReasonIdx] || '-',
-      transferRequestDept: (r[transferDeptIdx] || '').trim(),
+      dropoutReason: (r[dropoutReasonIdx] || '').trim(),
+      transferRequestDept: normalizedTransfer,
       counsellingRequired: counsellingVal || 'No',
       isCounsellingNeeded,
-      counsellingBy: (r[counsellingByIdx] || '').trim(),
-      counsellorName: (r[counsellorNameIdx] || '').trim(),
-      counsellingDate: (r[counsellingDateIdx] || '').trim(),
+      counsellingBy: counsellingByIdx >= 0 ? (r[counsellingByIdx] || '').trim() : '',
+      counsellorName: counsellorNameIdx >= 0 ? (r[counsellorNameIdx] || '').trim() : '',
+      counsellingDate: counsellingDateIdx >= 0 ? (r[counsellingDateIdx] || '').trim() : '',
       status: statusVal || 'Status Not Updated',
       isReEnrolled,
       isMigrated,
@@ -735,6 +825,16 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       brteRemarks: (r[brteRemarksIdx] || '').trim(),
       deptRemarks: (r[deptRemarksIdx] || '').trim(),
       remarks: (r[deptRemarksIdx] || '').trim(),
+      reAdmitted: derivedReAdmitted,
+      problemIdentification: problemIdentIdx >= 0 ? (r[problemIdentIdx] || '').trim() : '',
+      presentHealthSituation: presentHealthIdx >= 0 ? (r[presentHealthIdx] || '').trim() : '',
+      fitForSchool: fitForSchoolIdx >= 0 ? toYesNo(r[fitForSchoolIdx] || '') : '',
+      involvedInLabour: involvedLabourIdx >= 0 ? toYesNo(r[involvedLabourIdx] || '') : '',
+      involvedInFishing: involvedFishingIdx >= 0 ? toYesNo(r[involvedFishingIdx] || '') : '',
+      whereEmployed: whereEmployedIdx >= 0 ? (r[whereEmployedIdx] || '').trim() : '',
+      typeOfCounselling: typeOfCounsellingIdx >= 0 ? (r[typeOfCounsellingIdx] || '').trim() : '',
+      actionTakenRemarks: (r[deptRemarksIdx] || '').trim(),
+      counsellingYN: derivedCounsellingYN,
       customFields: Object.keys(customFields).length > 0 ? customFields : undefined,
     });
   }
@@ -887,3 +987,196 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     lastRefreshedAt: new Date().toISOString(),
   };
 }
+
+function normalizeMonthToken(raw: string): string {
+  const clean = (raw || '').trim().toLowerCase();
+  if (!clean) return '';
+  if (/\bsep(?:t(?:ember)?)?\b/.test(clean)) return 'sep';
+  if (/\boct(?:ober)?\b/.test(clean)) return 'oct';
+  if (/\bnov(?:ember)?\b/.test(clean)) return 'nov';
+  if (/\bdec(?:ember)?\b/.test(clean)) return 'dec';
+  if (/\bjan(?:uary)?\b/.test(clean)) return 'jan';
+  if (/\bfeb(?:ruary)?\b/.test(clean)) return 'feb';
+  if (/\bmar(?:ch)?\b/.test(clean)) return 'mar';
+  if (/\bapr(?:il)?\b/.test(clean)) return 'apr';
+  if (/\bmay\b/.test(clean)) return 'may';
+  if (/\bjun(?:e)?\b/.test(clean)) return 'jun';
+  if (/\bjul(?:y)?\b/.test(clean)) return 'jul';
+  if (/\baug(?:ust)?\b/.test(clean)) return 'aug';
+  return '';
+}
+
+export async function fetchAndMergeDepartmentTabs(
+  payload: DashboardPayload,
+  departmentTabs: Record<string, string> = DEPARTMENT_TABS
+): Promise<DashboardPayload> {
+  if (!payload || !Array.isArray(payload.students) || payload.students.length === 0) {
+    return payload;
+  }
+
+  const entries = Object.entries(departmentTabs).filter(([, gid]) => Boolean(gid));
+  if (entries.length === 0) return payload;
+
+  const targetMonthToken = normalizeMonthToken(payload.selectedMonth || '');
+
+  try {
+    const tabCSVs = await Promise.all(
+      entries.map(async ([tabName, gid]) => {
+        try {
+          const ts = Date.now();
+          let res = await fetch(
+            `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${gid}&_ts=${ts}`,
+            { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+          );
+          if (!res.ok) {
+            res = await fetch(
+              `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}&_ts=${ts}`,
+              { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+            );
+          }
+          if (!res.ok) return { tabName, csv: '' };
+          return { tabName, csv: await res.text() };
+        } catch {
+          return { tabName, csv: '' };
+        }
+      })
+    );
+
+    const byEmis = new Map<string, StudentRecord>();
+    const byName = new Map<string, StudentRecord>();
+    for (const st of payload.students) {
+      if (st.emisId) byEmis.set(st.emisId.trim(), st);
+      if (st.studentName) byName.set(st.studentName.trim().toLowerCase(), st);
+    }
+
+    for (const { tabName, csv } of tabCSVs) {
+      if (!csv || !csv.trim()) continue;
+      const rows = parseCSV(csv);
+      if (rows.length < 2) continue;
+
+      let currentSectionMonth = '';
+      let activeIndices: Record<string, number> | null = null;
+      const isCounsellorTab = /counsellor|^pad$/i.test(tabName.trim());
+
+      const buildIndices = (headerRow: string[]): Record<string, number> => {
+        const headers = headerRow.map(h => (h || '').trim().toLowerCase());
+        const findIdx = (names: string[]): number => {
+          for (const n of names) {
+            const i = headers.indexOf(n);
+            if (i !== -1) return i;
+          }
+          for (const n of names) {
+            const i = headers.findIndex(h => h.includes(n));
+            if (i !== -1) return i;
+          }
+          return -1;
+        };
+        return {
+          emisIdx: findIdx(['emis_id', 'emis id', 'emis']),
+          nameIdx: findIdx(['student name', 'name of the student']),
+          reAdmittedIdx: findIdx(['re-admitted', 'readmitted', 're admitted']),
+          problemIdx: findIdx(['problem identification']),
+          healthIdx: findIdx(['present health situation']),
+          fitIdx: findIdx(['fit for school']),
+          labourIdx: findIdx(['involved in labour or employment', 'involved in labour']),
+          fishingIdx: findIdx(['involved in fishing']),
+          whereIdx: findIdx(['where employed']),
+          typeCounselIdx: findIdx(['type of counselling']),
+          counselIdx: findIdx(['counselling needed', 'counselling required', 'counselling', 'counsellor required', 'counsellor']),
+          transferIdx: findIdx(['transfer to other dept', 'request to transfer']),
+          reasonIdx: findIdx(['dropout reason', 'reason for dropout']),
+          counselorNameIdx: findIdx(['counsellor name', 'counselor name']),
+          dateCounselIdx: findIdx(['date of counselling', 'counselling given date', 'counselling date']),
+          remarksIdx: findIdx(['action taken / remarks', 'action taken', 'department / counsellors remarks']),
+        };
+      };
+
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const joinedLower = row.map(c => (c || '').toLowerCase().trim()).join(' | ');
+
+        // Detect header row
+        if (joinedLower.includes('student name') && (joinedLower.includes('emis_id') || joinedLower.includes('emis id'))) {
+          activeIndices = buildIndices(row);
+          continue;
+        }
+
+        // Detect month marker banner row (e.g. Row 1: "Oct 2026" or "Nov 2026")
+        const nonEmptyCells = row.map(c => (c || '').trim()).filter(Boolean);
+        if (nonEmptyCells.length > 0 && nonEmptyCells.length <= 2) {
+          const detectedToken = normalizeMonthToken(nonEmptyCells[0]);
+          if (detectedToken) {
+            currentSectionMonth = detectedToken;
+            continue;
+          }
+        }
+
+        if (!activeIndices) continue;
+        if (targetMonthToken && currentSectionMonth && currentSectionMonth !== targetMonthToken) {
+          continue;
+        }
+
+        const rowEmis = activeIndices.emisIdx >= 0 ? (row[activeIndices.emisIdx] || '').trim() : '';
+        const rowName = activeIndices.nameIdx >= 0 ? (row[activeIndices.nameIdx] || '').trim().toLowerCase() : '';
+        const target = (rowEmis && byEmis.get(rowEmis)) || (rowName && byName.get(rowName));
+        if (!target) continue;
+
+        if (isCounsellorTab && !target.counsellingBy) {
+          target.counsellingBy = /pad/i.test(tabName) ? 'PAD Counsellors' : tabName;
+        }
+
+        const getVal = (idx: number) => (idx >= 0 ? (row[idx] || '').trim() : '');
+        const reAdm = getVal(activeIndices.reAdmittedIdx);
+        if (reAdm) {
+          target.reAdmitted = /^y/i.test(reAdm) ? 'Yes' : /^n/i.test(reAdm) ? 'No' : target.reAdmitted;
+          if (/^y/i.test(reAdm)) {
+            target.status = 'Re - Enrolled in  school';
+            target.isReEnrolled = true;
+            target.isStatusNotUpdated = false;
+          } else if (/^n/i.test(reAdm) && !target.isReEnrolled) {
+            target.status = 'Dropped out';
+            target.isStatusNotUpdated = false;
+          }
+        }
+        if (activeIndices.problemIdx >= 0 && getVal(activeIndices.problemIdx)) target.problemIdentification = getVal(activeIndices.problemIdx);
+        if (activeIndices.healthIdx >= 0 && getVal(activeIndices.healthIdx)) target.presentHealthSituation = getVal(activeIndices.healthIdx);
+        if (activeIndices.fitIdx >= 0 && getVal(activeIndices.fitIdx)) target.fitForSchool = /^y/i.test(getVal(activeIndices.fitIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fitIdx)) ? 'No' : getVal(activeIndices.fitIdx);
+        if (activeIndices.labourIdx >= 0 && getVal(activeIndices.labourIdx)) target.involvedInLabour = /^y/i.test(getVal(activeIndices.labourIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.labourIdx)) ? 'No' : getVal(activeIndices.labourIdx);
+        if (activeIndices.fishingIdx >= 0 && getVal(activeIndices.fishingIdx)) target.involvedInFishing = /^y/i.test(getVal(activeIndices.fishingIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fishingIdx)) ? 'No' : getVal(activeIndices.fishingIdx);
+        if (activeIndices.whereIdx >= 0 && getVal(activeIndices.whereIdx)) target.whereEmployed = getVal(activeIndices.whereIdx);
+        if (activeIndices.typeCounselIdx >= 0 && getVal(activeIndices.typeCounselIdx)) target.typeOfCounselling = getVal(activeIndices.typeCounselIdx);
+
+        const counselVal =
+          activeIndices.counselIdx >= 0 &&
+          activeIndices.counselIdx !== activeIndices.counselorNameIdx &&
+          activeIndices.counselIdx !== activeIndices.typeCounselIdx
+            ? getVal(activeIndices.counselIdx)
+            : '';
+        if (counselVal) {
+          const isY = /^y/i.test(counselVal);
+          const isN = /^n/i.test(counselVal);
+          target.counsellingYN = isY ? 'Yes' : isN ? 'No' : target.counsellingYN;
+          target.counsellingRequired = isY ? 'Yes' : isN ? 'No' : target.counsellingRequired;
+          target.isCounsellingNeeded = isY;
+        }
+        if (activeIndices.transferIdx >= 0 && getVal(activeIndices.transferIdx)) {
+          const rawTr = getVal(activeIndices.transferIdx);
+          target.transferRequestDept = /district child protection/i.test(rawTr) ? 'DCPO' : rawTr;
+        }
+        if (activeIndices.reasonIdx >= 0 && getVal(activeIndices.reasonIdx)) target.dropoutReason = getVal(activeIndices.reasonIdx);
+        if (activeIndices.counselorNameIdx >= 0 && getVal(activeIndices.counselorNameIdx)) target.counsellorName = getVal(activeIndices.counselorNameIdx);
+        if (activeIndices.dateCounselIdx >= 0 && getVal(activeIndices.dateCounselIdx)) target.counsellingDate = getVal(activeIndices.dateCounselIdx);
+        if (activeIndices.remarksIdx >= 0 && getVal(activeIndices.remarksIdx)) {
+          target.actionTakenRemarks = getVal(activeIndices.remarksIdx);
+          target.deptRemarks = getVal(activeIndices.remarksIdx);
+          target.remarks = getVal(activeIndices.remarksIdx);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not merge department tabs:', err);
+  }
+
+  return payload;
+}
+

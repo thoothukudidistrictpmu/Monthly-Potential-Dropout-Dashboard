@@ -51,6 +51,7 @@ import {
 import { 
   SPREADSHEET_ID, 
   MONTH_TABS, 
+  DEPARTMENT_TABS,
   AVAILABLE_MONTHS,
   processSheetCSV, 
   StudentRecord, 
@@ -58,12 +59,22 @@ import {
   DepartmentCredential,
   DEFAULT_DEPARTMENT_CREDENTIALS,
   fetchLiveCredentials,
-  fetchLiveMonthTabs
+  fetchLiveMonthTabs,
+  fetchAndMergeDepartmentTabs
 } from './sheetData';
+import {
+  DEPARTMENT_SCHEMAS,
+  DepartmentFieldDef,
+  MASTER_ATON_COLUMNS,
+  TRANSFER_DEPT_OPTIONS,
+  doesTransferMatchSlicer,
+  normalizeYNValue
+} from './departmentSchemas';
 import { Background3D } from './components/Background3D';
 import { TamilNaduLogo } from './components/TamilNaduLogo';
 import { DepartmentLoginForm } from './components/DepartmentLoginForm';
 import { CounsellorSlicerView } from './components/CounsellorSlicerView';
+import { DepartmentStudentTable } from './components/DepartmentStudentTable';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { 
   exportStudentsToExcel, 
@@ -119,9 +130,8 @@ const SCHOOL_BAR_COLORS = [
   '#059669', // 10: Emerald Green
 ];
 
-// Slicers: Overview, Division, Line Department Overview, Counselling Overview, 3 Counsellors, and 8 line departments
+// Slicers: Overview, Division, Line Department Overview, Counselling Overview, ICTC & PAD Counsellors, and 8 line departments
 export const COUNSELLOR_SLICERS = [
-  'DCPO Counsellors',
   'ICTC Counsellors',
   'PAD Counsellors',
 ] as const;
@@ -133,7 +143,6 @@ const SLICERS = [
   'Division',
   'Line Department Overview',
   'Counselling Overview',
-  'DCPO Counsellors',
   'ICTC Counsellors',
   'PAD Counsellors',
   'Health Department',
@@ -154,7 +163,6 @@ const DEPT_META: Record<string, { icon: React.ElementType; color: string; badge:
   'Division': { icon: Building2, color: '#0f766e', badge: 'bg-teal-50 text-teal-800 border border-teal-200', bg: 'from-teal-800 to-slate-900' },
   'Line Department Overview': { icon: Layers, color: '#1e3a8a', badge: 'bg-blue-50 text-blue-800 border border-blue-200', bg: 'from-blue-900 to-indigo-950' },
   'Counselling Overview': { icon: HelpCircle, color: '#e11d48', badge: 'bg-rose-50 text-rose-800 border border-rose-300', bg: 'from-rose-800 to-rose-950' },
-  'DCPO Counsellors': { icon: ShieldAlert, color: '#4338ca', badge: 'bg-indigo-50 text-indigo-800 border border-indigo-200', bg: 'from-indigo-900 to-slate-900' },
   'ICTC Counsellors': { icon: HeartPulse, color: '#047857', badge: 'bg-emerald-50 text-emerald-800 border border-emerald-200', bg: 'from-emerald-800 to-teal-950' },
   'PAD Counsellors': { icon: UserCheck, color: '#b45309', badge: 'bg-amber-50 text-amber-800 border border-amber-200', bg: 'from-amber-800 to-yellow-950' },
   'Health Department': { icon: HeartPulse, color: '#047857', badge: 'bg-emerald-50 text-emerald-800 border border-emerald-200', bg: 'from-emerald-800 to-teal-950' },
@@ -202,7 +210,7 @@ const PRESENT_STATUS_OPTIONS = [
 export const STANDARD_COUNSELLING_BY_OPTIONS = [
   'ICTC Counsellors',
   'PAD Counsellors',
-  'DCPO Counsellors',
+  'DCPO',
 ];
 
 export default function App() {
@@ -231,14 +239,21 @@ export default function App() {
   const [editedCounsellingBy, setEditedCounsellingBy] = useState<Record<string, string>>({});
   const [editedCounsellorName, setEditedCounsellorName] = useState<Record<string, string>>({});
   const [editedCounsellingDate, setEditedCounsellingDate] = useState<Record<string, string>>({});
+  const [editedDeptCustomFields, setEditedDeptCustomFields] = useState<Record<string, Record<string, string>>>({});
   const [deptShowTransferMap, setDeptShowTransferMap] = useState<Record<string, boolean>>({});
   const [statusSaveNotice, setStatusSaveNotice] = useState<string | null>(null);
   const [statusSaveIsError, setStatusSaveIsError] = useState<boolean>(false);
   const [sheetSyncUrl] = useState<string>(() => {
+    const defaultUrl =
+      'https://script.google.com/macros/s/AKfycby-qstAqLahLZR1KxfykIZ1Fk-BXKeOMxptgGfMElu2d8MJFWse_zhm-4t_xkseewKn9A/exec';
     try {
-      return localStorage.getItem('thoothukudi_apps_script_url') || (import.meta as any).env?.VITE_APPS_SCRIPT_URL || '';
+      return (
+        localStorage.getItem('thoothukudi_apps_script_url') ||
+        (import.meta as any).env?.VITE_APPS_SCRIPT_URL ||
+        defaultUrl
+      );
     } catch {
-      return '';
+      return defaultUrl;
     }
   });
   const syncTimersRef = useRef<Record<string, number>>({});
@@ -249,8 +264,15 @@ export default function App() {
     emisId: string;
     studentName: string;
     sNo: string | number;
-    field: string;
-    value: string;
+    field?: string;
+    value?: string;
+    department?: string;
+    departmentTab?: string;
+    deptField?: string;
+    deptHeader?: string;
+    deptValue?: string;
+    departmentHeaders?: string[];
+    studentRowAtoN?: Record<string, string | number>;
     label: string;
   }>>({});
 
@@ -376,6 +398,11 @@ export default function App() {
       const savedCounsellingDate = localStorage.getItem(counsellingDateKey);
       if (savedCounsellingDate) setEditedCounsellingDate(JSON.parse(savedCounsellingDate));
       else setEditedCounsellingDate({});
+
+      const deptCustomKey = `thoothukudi_dept_custom_${selectedMonth}`;
+      const savedDeptCustom = localStorage.getItem(deptCustomKey);
+      if (savedDeptCustom) setEditedDeptCustomFields(JSON.parse(savedDeptCustom));
+      else setEditedDeptCustomFields({});
     } catch {
       // Ignore localStorage errors
     }
@@ -429,10 +456,12 @@ export default function App() {
       if (!fetchedData) {
         let liveTabs = MONTH_TABS;
         let availableMonths = AVAILABLE_MONTHS;
+        let departmentTabs = DEPARTMENT_TABS;
         try {
           const live = await fetchLiveMonthTabs();
           liveTabs = live.tabs;
           availableMonths = live.availableMonths;
+          departmentTabs = live.departmentTabs || DEPARTMENT_TABS;
         } catch {
           // fallback to MONTH_TABS
         }
@@ -449,7 +478,10 @@ export default function App() {
           throw new Error(`Google Sheet returned HTTP ${sheetRes.status} for sheet "${monthToFetch}".`);
         }
         const csvText = await sheetRes.text();
-        fetchedData = processSheetCSV(csvText, normalizedMonth);
+        fetchedData = await fetchAndMergeDepartmentTabs(
+          processSheetCSV(csvText, normalizedMonth),
+          departmentTabs
+        );
         fetchedData.availableMonths = availableMonths;
       }
 
@@ -477,10 +509,31 @@ export default function App() {
     emisId: string;
     studentName: string;
     sNo: string | number;
-    field: string;
-    value: string;
+    field?: string;
+    value?: string;
+    department?: string;
+    departmentTab?: string;
+    deptField?: string;
+    deptHeader?: string;
+    deptValue?: string;
+    departmentHeaders?: string[];
+    studentRowAtoN?: Record<string, string | number>;
     label: string;
   };
+
+  const toSyncWireItem = (it: PendingSyncItem) => ({
+    month: it.month,
+    emisId: it.emisId,
+    studentName: it.studentName,
+    sNo: it.sNo,
+    ...(it.field ? { field: it.field, value: it.value ?? '' } : {}),
+    ...(it.department ? { department: it.department } : {}),
+    ...(it.departmentTab ? { departmentTab: it.departmentTab } : {}),
+    ...(it.deptField ? { deptField: it.deptField } : {}),
+    ...(it.deptHeader ? { deptHeader: it.deptHeader, deptValue: it.deptValue ?? '' } : {}),
+    ...(it.departmentHeaders ? { departmentHeaders: it.departmentHeaders } : {}),
+    ...(it.studentRowAtoN ? { studentRowAtoN: it.studentRowAtoN } : {}),
+  });
 
   const sendSyncItems = async (items: PendingSyncItem[], useKeepalive = false) => {
     if (items.length === 0) return;
@@ -492,23 +545,11 @@ export default function App() {
       items.length === 1
         ? {
             webhookUrl: activeWebhookUrl || undefined,
-            month: items[0].month,
-            emisId: items[0].emisId,
-            studentName: items[0].studentName,
-            sNo: items[0].sNo,
-            field: items[0].field,
-            value: items[0].value,
+            ...toSyncWireItem(items[0]),
           }
         : {
             webhookUrl: activeWebhookUrl || undefined,
-            updates: items.map((it) => ({
-              month: it.month,
-              emisId: it.emisId,
-              studentName: it.studentName,
-              sNo: it.sNo,
-              field: it.field,
-              value: it.value,
-            })),
+            updates: items.map(toSyncWireItem),
           };
 
     try {
@@ -539,24 +580,8 @@ export default function App() {
         try {
           const directPayload =
             items.length === 1
-              ? {
-                  month: items[0].month,
-                  emisId: items[0].emisId,
-                  studentName: items[0].studentName,
-                  sNo: items[0].sNo,
-                  field: items[0].field,
-                  value: items[0].value,
-                }
-              : {
-                  updates: items.map((it) => ({
-                    month: it.month,
-                    emisId: it.emisId,
-                    studentName: it.studentName,
-                    sNo: it.sNo,
-                    field: it.field,
-                    value: it.value,
-                  })),
-                };
+              ? toSyncWireItem(items[0])
+              : { updates: items.map(toSyncWireItem) };
           await fetch(activeWebhookUrl, {
             method: 'POST',
             mode: 'no-cors',
@@ -581,24 +606,8 @@ export default function App() {
         try {
           const directPayload =
             items.length === 1
-              ? {
-                  month: items[0].month,
-                  emisId: items[0].emisId,
-                  studentName: items[0].studentName,
-                  sNo: items[0].sNo,
-                  field: items[0].field,
-                  value: items[0].value,
-                }
-              : {
-                  updates: items.map((it) => ({
-                    month: it.month,
-                    emisId: it.emisId,
-                    studentName: it.studentName,
-                    sNo: it.sNo,
-                    field: it.field,
-                    value: it.value,
-                  })),
-                };
+              ? toSyncWireItem(items[0])
+              : { updates: items.map(toSyncWireItem) };
           await fetch(activeWebhookUrl, {
             method: 'POST',
             mode: 'no-cors',
@@ -664,7 +673,24 @@ export default function App() {
     };
   }, [sheetSyncUrl]);
 
-  // Sync a single edited field back to Google Sheet via Apps Script Web App
+  const buildStudentRowAtoN = (targetStudent: StudentRecord): Record<string, string | number> => ({
+    'S.No': targetStudent.sNo,
+    'Division Name': targetStudent.division || '',
+    'Taluk Name': targetStudent.taluk || '',
+    'Block Name': targetStudent.block || '',
+    'School Name': targetStudent.school || '',
+    'Student Name': targetStudent.studentName || '',
+    'Category': targetStudent.category || '',
+    'EMIS_ID': targetStudent.emisId || '',
+    'Gender': targetStudent.gender || '',
+    'Std': targetStudent.std || '',
+    'Sec': targetStudent.sec || '',
+    'Absent Days': targetStudent.absentDays || '',
+    'Address': targetStudent.address || '',
+    'Contact No': targetStudent.contactNo || '',
+  });
+
+  // Route edits from Overview / Counselling tables to the student's respective department or counsellor sheet tab (never to the master month fetch tab)
   const syncFieldToSheet = (
     studentKey: string,
     field: string,
@@ -677,7 +703,41 @@ export default function App() {
     );
     if (!targetStudent) return;
 
-    const timerKey = `${selectedMonth}:${studentKey}:${field}`;
+    const byLower = (targetStudent.counsellingBy || '').toLowerCase();
+    let targetSlicer = targetStudent.lineDept || 'DSE';
+    if (byLower.includes('ictc')) targetSlicer = 'ICTC Counsellors';
+    else if (byLower.includes('pad')) targetSlicer = 'PAD Counsellors';
+
+    const schema = DEPARTMENT_SCHEMAS[targetSlicer] || DEPARTMENT_SCHEMAS['DSE'];
+    const departmentHeaders = [
+      ...MASTER_ATON_COLUMNS.map((c) => c.sheetHeader),
+      ...schema.fields.map((f) => f.sheetHeader),
+    ];
+
+    let mappedKey = field;
+    let mappedValue = value;
+    if (field === 'status') {
+      mappedKey = 'reAdmitted';
+      const lower = value.toLowerCase();
+      mappedValue =
+        lower.includes('re') || lower.includes('admitted in')
+          ? 'Yes'
+          : lower.includes('dropped') || lower.includes('not willing')
+          ? 'No'
+          : '';
+    } else if (field === 'counsellingRequired') {
+      mappedKey = 'counsellingYN';
+      mappedValue = /^y/i.test(value) ? 'Yes' : /^n/i.test(value) ? 'No' : '';
+    } else if (field === 'deptRemarks' || field === 'brteRemarks') {
+      mappedKey = 'actionTakenRemarks';
+    }
+
+    const matchedFieldDef =
+      schema.fields.find((f) => f.key === mappedKey) ||
+      schema.fields.find((f) => f.key === 'actionTakenRemarks') ||
+      schema.fields[0];
+
+    const timerKey = `${selectedMonth}:${studentKey}:${schema.sheetTabName}:${matchedFieldDef.key}`;
     if (syncTimersRef.current[timerKey]) {
       window.clearTimeout(syncTimersRef.current[timerKey]);
       delete syncTimersRef.current[timerKey];
@@ -689,26 +749,31 @@ export default function App() {
       emisId: targetStudent.emisId || '',
       studentName: targetStudent.studentName || '',
       sNo: targetStudent.sNo || '',
-      field,
-      value,
-      label,
+      department: targetSlicer,
+      departmentTab: schema.sheetTabName,
+      deptField: matchedFieldDef.key,
+      deptHeader: matchedFieldDef.sheetHeader,
+      deptValue: mappedValue,
+      departmentHeaders,
+      studentRowAtoN: buildStudentRowAtoN(targetStudent),
+      label: `${label} (${schema.sheetTabName})`,
     };
 
     if (debounceMs > 0) {
       pendingSyncMapRef.current[timerKey] = item;
-      showSaveNotice(`Pending sync: ${label}...`, false, 0);
+      showSaveNotice(`Pending sync: ${item.label}...`, false, 0);
       syncTimersRef.current[timerKey] = window.setTimeout(() => {
         delete syncTimersRef.current[timerKey];
         const latestItem = pendingSyncMapRef.current[timerKey];
         delete pendingSyncMapRef.current[timerKey];
         if (latestItem) {
-          showSaveNotice(`Saving ${latestItem.label} to Google Sheet...`, false, 0);
+          showSaveNotice(`Saving ${latestItem.label} to ${latestItem.departmentTab}...`, false, 0);
           void sendSyncItems([latestItem], false);
         }
       }, debounceMs);
     } else {
       delete pendingSyncMapRef.current[timerKey];
-      showSaveNotice(`Saving ${label} to Google Sheet...`, false, 0);
+      showSaveNotice(`Saving ${item.label} to ${schema.sheetTabName}...`, false, 0);
       void sendSyncItems([item], false);
     }
   };
@@ -843,27 +908,218 @@ export default function App() {
     syncFieldToSheet(studentKey, 'deptRemarks', newRemarks, 'Department / Counsellors Remarks', 600);
   };
 
-  // Merge loaded students with department official edits (Status, Dropout Reason, Counselling, Remarks, Transfers, Counsellor)
+  // Handle department-specific field edits across the 8 line departments & 3 counsellor slicers
+  const handleDeptFieldChange = (
+    studentKey: string,
+    slicerName: string,
+    fieldDef: DepartmentFieldDef,
+    value: string
+  ) => {
+    setEditedDeptCustomFields((prev) => {
+      const existingForStudent = prev[studentKey] || {};
+      const next = {
+        ...prev,
+        [studentKey]: {
+          ...existingForStudent,
+          [fieldDef.key]: value,
+        },
+      };
+      try {
+        localStorage.setItem(`thoothukudi_dept_custom_${selectedMonth}`, JSON.stringify(next));
+      } catch (e) {
+        console.warn('Could not save department field to localStorage', e);
+      }
+      return next;
+    });
+
+    if (fieldDef.key === 'reAdmitted') {
+      const yn = normalizeYNValue(value);
+      const nextStatus =
+        yn === 'Yes'
+          ? 'Re - Enrolled in  school'
+          : yn === 'No'
+          ? 'Dropped out'
+          : 'Status Not Updated';
+      setEditedStatuses((prev) => {
+        const next = { ...prev, [studentKey]: nextStatus };
+        try {
+          localStorage.setItem(`thoothukudi_status_edits_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'counsellingYN') {
+      const yn = normalizeYNValue(value);
+      const nextCounselling = yn === 'Yes' ? 'Yes' : yn === 'No' ? 'No' : '';
+      setEditedCounselling((prev) => {
+        const next = { ...prev, [studentKey]: nextCounselling };
+        try {
+          localStorage.setItem(`thoothukudi_counselling_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'dropoutReason') {
+      setEditedDropoutReasons((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_dropout_reasons_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'transferRequestDept') {
+      setEditedTransferDepts((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_transfers_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'counsellorName') {
+      setEditedCounsellorName((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_counsellor_name_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'counsellingDate') {
+      setEditedCounsellingDate((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_counselling_date_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    } else if (fieldDef.key === 'actionTakenRemarks') {
+      setEditedDeptRemarks((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_dept_remarks_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
+
+    const targetStudent = (data?.students || []).find(
+      (s: StudentRecord) => (s.emisId || String(s.sNo)) === studentKey
+    );
+    if (!targetStudent) return;
+
+    const schema = DEPARTMENT_SCHEMAS[slicerName];
+    const departmentHeaders = schema
+      ? [
+          ...MASTER_ATON_COLUMNS.map((c) => c.sheetHeader),
+          ...schema.fields.map((f) => f.sheetHeader),
+        ]
+      : [];
+
+    const studentRowAtoN = buildStudentRowAtoN(targetStudent);
+
+    const debounceMs =
+      fieldDef.type === 'text' || fieldDef.type === 'textarea' || fieldDef.type === 'date'
+        ? 600
+        : 0;
+    const timerKey = `${selectedMonth}:${studentKey}:${slicerName}:${fieldDef.key}`;
+    if (syncTimersRef.current[timerKey]) {
+      window.clearTimeout(syncTimersRef.current[timerKey]);
+      delete syncTimersRef.current[timerKey];
+    }
+
+    const item: PendingSyncItem = {
+      month: selectedMonth,
+      studentKey,
+      emisId: targetStudent.emisId || '',
+      studentName: targetStudent.studentName || '',
+      sNo: targetStudent.sNo || '',
+      department: slicerName,
+      departmentTab: schema?.sheetTabName,
+      deptField: fieldDef.key,
+      deptHeader: fieldDef.sheetHeader,
+      deptValue: value,
+      departmentHeaders,
+      studentRowAtoN,
+      label: `${fieldDef.label} (${schema?.sheetTabName || slicerName})`,
+    };
+
+    if (debounceMs > 0) {
+      pendingSyncMapRef.current[timerKey] = item;
+      showSaveNotice(`Pending sync: ${item.label}...`, false, 0);
+      syncTimersRef.current[timerKey] = window.setTimeout(() => {
+        delete syncTimersRef.current[timerKey];
+        const latestItem = pendingSyncMapRef.current[timerKey];
+        delete pendingSyncMapRef.current[timerKey];
+        if (latestItem) {
+          showSaveNotice(`Saving ${latestItem.label} to Google Sheet...`, false, 0);
+          void sendSyncItems([latestItem], false);
+        }
+      }, debounceMs);
+    } else {
+      delete pendingSyncMapRef.current[timerKey];
+      showSaveNotice(`Saving ${item.label} to Google Sheet...`, false, 0);
+      void sendSyncItems([item], false);
+    }
+  };
+
+  // Merge loaded students with department official edits (Status, Dropout Reason, Counselling, Remarks, Transfers, Counsellor & Dept custom fields)
   const getMergedStudents = (studentsList: StudentRecord[] = []): StudentRecord[] => {
     return studentsList.map(st => {
       const key = st.emisId || String(st.sNo);
+      const deptCustom = editedDeptCustomFields[key] || {};
       const customStatus = editedStatuses[key] !== undefined ? editedStatuses[key] : st.status;
-      const customDropoutReason = editedDropoutReasons[key] !== undefined ? editedDropoutReasons[key] : st.dropoutReason;
+      const customDropoutReason =
+        deptCustom.dropoutReason !== undefined
+          ? deptCustom.dropoutReason
+          : editedDropoutReasons[key] !== undefined
+          ? editedDropoutReasons[key]
+          : st.dropoutReason;
       const customCounselling = editedCounselling[key] !== undefined 
         ? editedCounselling[key] 
         : (st.counsellingRequired || (st.isCounsellingNeeded ? 'Yes' : 'No'));
-      const customRemarks = editedRemarks[key] !== undefined ? editedRemarks[key] : (st.deptRemarks || '');
       const customBrteRemarks = editedBrteRemarks[key] !== undefined ? editedBrteRemarks[key] : (st.brteRemarks || '');
-      const customDeptRemarks = editedDeptRemarks[key] !== undefined ? editedDeptRemarks[key] : (st.deptRemarks || '');
-      const customTransferDept = editedTransferDepts[key] !== undefined ? editedTransferDepts[key] : (st.transferRequestDept || '');
+      const customActionRemarks =
+        deptCustom.actionTakenRemarks !== undefined
+          ? deptCustom.actionTakenRemarks
+          : editedDeptRemarks[key] !== undefined
+          ? editedDeptRemarks[key]
+          : (st.actionTakenRemarks ?? st.deptRemarks ?? '');
+      const customTransferDept =
+        deptCustom.transferRequestDept !== undefined
+          ? deptCustom.transferRequestDept
+          : editedTransferDepts[key] !== undefined
+          ? editedTransferDepts[key]
+          : (st.transferRequestDept || '');
       const customCounsellingBy = editedCounsellingBy[key] !== undefined ? editedCounsellingBy[key] : (st.counsellingBy || '');
-      const customCounsellorName = editedCounsellorName[key] !== undefined ? editedCounsellorName[key] : (st.counsellorName || '');
-      const customCounsellingDate = editedCounsellingDate[key] !== undefined ? editedCounsellingDate[key] : (st.counsellingDate || '');
+      const customCounsellorName =
+        deptCustom.counsellorName !== undefined
+          ? deptCustom.counsellorName
+          : editedCounsellorName[key] !== undefined
+          ? editedCounsellorName[key]
+          : (st.counsellorName || '');
+      const customCounsellingDate =
+        deptCustom.counsellingDate !== undefined
+          ? deptCustom.counsellingDate
+          : editedCounsellingDate[key] !== undefined
+          ? editedCounsellingDate[key]
+          : (st.counsellingDate || '');
+
+      const customReAdmitted =
+        deptCustom.reAdmitted !== undefined
+          ? normalizeYNValue(deptCustom.reAdmitted)
+          : editedStatuses[key] !== undefined
+          ? (editedStatuses[key].toLowerCase().includes('re') ? 'Yes' : editedStatuses[key].toLowerCase().includes('dropped') ? 'No' : '')
+          : normalizeYNValue(st.reAdmitted);
+
+      const customCounsellingYN =
+        deptCustom.counsellingYN !== undefined
+          ? normalizeYNValue(deptCustom.counsellingYN)
+          : editedCounselling[key] !== undefined
+          ? normalizeYNValue(editedCounselling[key])
+          : normalizeYNValue(st.counsellingYN || st.counsellingRequired);
 
       const lower = (customStatus || '').toLowerCase();
       const clean = lower.replace(/[\s\-_]+/g, '');
       const normalizedStatus = lower.replace(/\./g, '').replace(/[\-_]+/g, ' ').replace(/\s+/g, ' ').trim();
       const isReEnrolled = 
+        customReAdmitted === 'Yes' ||
         clean.includes('reenroll') || 
         clean.includes('readmit') || 
         clean.includes('rejoin') ||
@@ -878,8 +1134,8 @@ export default function App() {
         /\badmitted\s+(?:in|to)\s+(?:iti|polytechnic|other\s+courses?)\b/.test(normalizedStatus);
       const isMigratedToOtherBlock = lower.includes('other block');
       const isMigrated = !isMigratedToOtherBlock && lower.includes('migrat');
-      const isStatusNotUpdated = lower === 'status not updated' || lower === 'not updated' || !customStatus.trim();
-      const isCounsellingNeeded = (customCounselling || '').toLowerCase().trim() === 'yes';
+      const isStatusNotUpdated = !customReAdmitted && (lower === 'status not updated' || lower === 'not updated' || !customStatus.trim());
+      const isCounsellingNeeded = customCounsellingYN === 'Yes' || (customCounselling || '').toLowerCase().trim() === 'yes';
 
       return {
         ...st,
@@ -892,8 +1148,39 @@ export default function App() {
         counsellorName: customCounsellorName,
         counsellingDate: customCounsellingDate,
         brteRemarks: customBrteRemarks,
-        deptRemarks: customDeptRemarks,
-        remarks: customDeptRemarks,
+        deptRemarks: customActionRemarks,
+        remarks: customActionRemarks,
+        actionTakenRemarks: customActionRemarks,
+        reAdmitted: customReAdmitted,
+        counsellingYN: customCounsellingYN,
+        problemIdentification:
+          deptCustom.problemIdentification !== undefined
+            ? deptCustom.problemIdentification
+            : st.problemIdentification || '',
+        presentHealthSituation:
+          deptCustom.presentHealthSituation !== undefined
+            ? deptCustom.presentHealthSituation
+            : st.presentHealthSituation || '',
+        fitForSchool:
+          deptCustom.fitForSchool !== undefined
+            ? deptCustom.fitForSchool
+            : st.fitForSchool || '',
+        involvedInLabour:
+          deptCustom.involvedInLabour !== undefined
+            ? deptCustom.involvedInLabour
+            : st.involvedInLabour || '',
+        involvedInFishing:
+          deptCustom.involvedInFishing !== undefined
+            ? deptCustom.involvedInFishing
+            : st.involvedInFishing || '',
+        whereEmployed:
+          deptCustom.whereEmployed !== undefined
+            ? deptCustom.whereEmployed
+            : st.whereEmployed || '',
+        typeOfCounselling:
+          deptCustom.typeOfCounselling !== undefined
+            ? deptCustom.typeOfCounselling
+            : st.typeOfCounselling || '',
         isReEnrolled,
         isMigrated,
         isStatusNotUpdated,
@@ -1041,8 +1328,19 @@ export default function App() {
     };
   });
 
-  // Revenue Department Taluk-Wise computation (Col C)
-  const revenueStudents = allStudents.filter(s => s.lineDept === 'Revenue Department');
+  const getDeptSlicerStudents = (slicer: string): StudentRecord[] => {
+    const assigned = allStudents.filter(s => s.lineDept === slicer);
+    const incoming = allStudents.filter(
+      s =>
+        s.transferRequestDept &&
+        doesTransferMatchSlicer(s.transferRequestDept, slicer) &&
+        s.lineDept.trim().toLowerCase() !== slicer.toLowerCase()
+    );
+    return [...assigned, ...incoming];
+  };
+
+  // Revenue Department Taluk-Wise computation (Col C, including incoming transferred cases)
+  const revenueStudents = getDeptSlicerStudents('Revenue Department');
   const revenueTaluksMap: Record<string, StudentRecord[]> = {};
   revenueStudents.forEach(s => {
     const t = s.taluk || 'Unassigned Taluk';
@@ -3090,31 +3388,31 @@ export default function App() {
                             <th className="py-3 px-3.5">Gender</th>
                             <th className="py-3 px-3.5">Contact No</th>
                             <th className="py-3 px-3.5">Repeater</th>
-                            <th className="py-3 px-3.5 bg-rose-900 text-white font-black border-l border-r border-rose-800">
-                              Counselling
+                            <th className="py-3 px-3.5 bg-rose-900 text-white font-black border-l border-r border-rose-800 whitespace-normal break-words leading-snug">
+                              Counselling needed
                             </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-blue-900 text-white font-black border-l border-r border-blue-800">
+                            <th className="py-3 px-3.5 min-w-44 bg-blue-900 text-white font-black border-l border-r border-blue-800 whitespace-normal break-words leading-snug">
                               Counselling By
                             </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-indigo-900 text-white font-black border-l border-r border-indigo-800">
+                            <th className="py-3 px-3.5 min-w-44 bg-indigo-900 text-white font-black border-l border-r border-indigo-800 whitespace-normal break-words leading-snug">
                               Counsellor Name
                             </th>
-                            <th className="py-3 px-3.5 min-w-36 bg-violet-900 text-white font-black border-l border-r border-violet-800">
+                            <th className="py-3 px-3.5 min-w-36 bg-violet-900 text-white font-black border-l border-r border-violet-800 whitespace-normal break-words leading-snug">
                               Counselling Date
                             </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-teal-900 text-white font-black border-l border-r border-teal-800">
+                            <th className="py-3 px-3.5 min-w-44 bg-teal-900 text-white font-black border-l border-r border-teal-800 whitespace-normal break-words leading-snug">
                               Transfer Request
                             </th>
-                            <th className="py-3 px-3.5 min-w-48 bg-sky-900 text-white font-black border-l border-r border-sky-800">
+                            <th className="py-3 px-3.5 min-w-48 bg-sky-900 text-white font-black border-l border-r border-sky-800 whitespace-normal break-words leading-snug">
                               Dropout Reason
                             </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-amber-900 text-white font-black border-l border-r border-amber-800">
+                            <th className="py-3 px-3.5 min-w-44 bg-amber-900 text-white font-black border-l border-r border-amber-800 whitespace-normal break-words leading-snug">
                               Present Status
                             </th>
-                            <th className="py-3 px-3.5 min-w-56 bg-amber-900 text-white font-black border-l border-r border-amber-800 whitespace-normal text-center">
+                            <th className="py-3 px-3.5 min-w-56 bg-amber-900 text-white font-black border-l border-r border-amber-800 whitespace-normal break-words text-center leading-snug">
                               BRTE / HM Remarks (Case Study)
                             </th>
-                            <th className="py-3 px-3.5 min-w-56 bg-emerald-900 text-white font-black border-l border-r border-emerald-800 whitespace-normal text-center">
+                            <th className="py-3 px-3.5 min-w-56 bg-emerald-900 text-white font-black border-l border-r border-emerald-800 whitespace-normal break-words text-center leading-snug">
                               Dept / Counsellors Remarks
                             </th>
                           </tr>
@@ -3166,11 +3464,11 @@ export default function App() {
                               </td>
 
                               {/* Editable Counselling By (Column T) Dropdown */}
-                              <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200">
+                              <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200 whitespace-normal break-words align-top">
                                 <select
                                   value={st.counsellingBy || ''}
                                   onChange={(e) => handleCounsellingByChange(key, e.target.value)}
-                                  className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
+                                  className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer whitespace-normal"
                                   title="Counselling By (Sourced from Tracker Sheet Column T)"
                                 >
                                   <option value="">Not Assigned</option>
@@ -3185,66 +3483,68 @@ export default function App() {
                                 </select>
                               </td>
 
-                              {/* Editable Counsellor Name (Column U) */}
-                              <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200">
-                                <input
-                                  type="text"
+                              {/* Editable Counsellor Name (Column U) - Wrap Text */}
+                              <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200 whitespace-normal break-words align-top">
+                                <textarea
+                                  rows={2}
                                   value={st.counsellorName || ''}
                                   placeholder="Counsellor name..."
                                   onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
                                   onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                  title="Counsellor Name (Column U in Google Sheet)"
+                                  className="w-full min-w-[160px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                  title="Counsellor Name — Wrap Text"
                                 />
                               </td>
 
-                              {/* Editable Counselling Date (Column V) */}
-                              <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200">
-                                <input
-                                  type="text"
+                              {/* Editable Counselling Date (Column V) - Wrap Text */}
+                              <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200 whitespace-normal break-words align-top">
+                                <textarea
+                                  rows={2}
                                   value={st.counsellingDate || ''}
                                   placeholder="Date..."
                                   onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
                                   onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                  title="Counselling Given Date (Column V in Google Sheet)"
+                                  className="w-full min-w-[130px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                  title="Counselling Given Date — Wrap Text"
                                 />
                               </td>
 
                               {/* Editable Transfer Request Department (Column R) */}
-                              <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200">
+                              <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200 whitespace-normal break-words align-top">
                                 <select
-                                  value={st.transferRequestDept || ''}
+                                  value={/district child protection/i.test(st.transferRequestDept || '') ? 'DCPO' : (st.transferRequestDept || '')}
                                   onChange={(e) => handleTransferDeptChange(key, e.target.value)}
-                                  className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer"
+                                  className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer whitespace-normal"
                                   title="Request to Transfer Case to another Department"
                                 >
                                   <option value="">No Transfer</option>
-                                  {deptList.map(d => (
-                                    <option key={d} value={d}>Transfer to {d}</option>
-                                  ))}
+                                  {TRANSFER_DEPT_OPTIONS
+                                    .filter((d) => !doesTransferMatchSlicer(d, st.lineDept || ''))
+                                    .map(d => (
+                                      <option key={d} value={d}>Transfer to {d}</option>
+                                    ))}
                                 </select>
                               </td>
 
-                              {/* Editable Dropout Reason */}
-                              <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200">
-                                <input
-                                  type="text"
+                              {/* Editable Dropout Reason - Wrap Text */}
+                              <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200 whitespace-normal break-words align-top">
+                                <textarea
+                                  rows={2}
                                   value={st.dropoutReason || ''}
                                   placeholder="Dropout reason..."
                                   onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
                                   onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[150px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                  title="Dropout Reason"
+                                  className="w-full min-w-[180px] max-w-sm text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                  title="Dropout Reason — Wrap Text"
                                 />
                               </td>
 
                               {/* Editable Present Status */}
-                              <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200">
+                              <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
                                 <select
                                   value={st.status || ''}
                                   onChange={(e) => handleStatusChange(key, e.target.value)}
-                                  className="w-full min-w-[140px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer"
+                                  className="w-full min-w-[150px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer whitespace-normal"
                                   title="Present Status (Column W in Google Sheet)"
                                 >
                                   {PRESENT_STATUS_OPTIONS.map((opt) => (
@@ -3303,9 +3603,9 @@ export default function App() {
           })()}
 
           {/* ======================================================== */}
-          {/* COUNSELLOR SPECIFIC SLICERS (DCPO / ICTC / PAD) */}
+          {/* COUNSELLOR SPECIFIC SLICERS (ICTC / PAD) */}
           {/* ======================================================== */}
-          {(selectedSlicer === 'DCPO Counsellors' || selectedSlicer === 'ICTC Counsellors' || selectedSlicer === 'PAD Counsellors') && (
+          {(selectedSlicer === 'ICTC Counsellors' || selectedSlicer === 'PAD Counsellors') && (
             !authenticatedDepts[selectedSlicer] ? (
               <DepartmentLoginForm
                 key={selectedSlicer}
@@ -3346,18 +3646,9 @@ export default function App() {
                 agencyName={selectedSlicer}
                 allStudents={allStudents}
                 deptList={deptList}
-                dynamicCounsellingByOptions={dynamicCounsellingByOptions}
                 selectedMonth={selectedMonth}
                 presentStatusOptions={PRESENT_STATUS_OPTIONS}
-                handleCounsellingChange={handleCounsellingChange}
-                handleCounsellingByChange={handleCounsellingByChange}
-                handleCounsellorNameChange={handleCounsellorNameChange}
-                handleCounsellingDateChange={handleCounsellingDateChange}
-                handleTransferDeptChange={handleTransferDeptChange}
-                handleDropoutReasonChange={handleDropoutReasonChange}
-                handleStatusChange={handleStatusChange}
-                handleBrteRemarksChange={handleBrteRemarksChange}
-                handleDeptRemarksChange={handleDeptRemarksChange}
+                onDeptFieldChange={handleDeptFieldChange}
                 onFieldBlur={() => void flushPendingSyncs(false)}
                 exportStudentsToExcel={exportStudentsToExcel}
                 exportStudentsToWord={exportStudentsToWord}
@@ -3418,7 +3709,7 @@ export default function App() {
 
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
-                      onClick={() => exportStudentsToExcel(revenueStudents, `Revenue_Department_Students_${selectedMonth}`)}
+                      onClick={() => exportStudentsToExcel(revenueStudents, `Revenue_Department_Students_${selectedMonth}`, 'Revenue Department')}
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
                       title="Download Excel format"
                     >
@@ -3427,7 +3718,7 @@ export default function App() {
                     </button>
 
                     <button
-                      onClick={() => exportStudentsToWord(revenueStudents, `Revenue_Department_Students_${selectedMonth}`)}
+                      onClick={() => exportStudentsToWord(revenueStudents, `Revenue_Department_Students_${selectedMonth}`, 'Revenue Department')}
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
                       title="Download Word format"
                     >
@@ -3512,7 +3803,7 @@ export default function App() {
               {(() => {
                 const incomingTransfers = allStudents.filter(
                   s => s.transferRequestDept &&
-                       s.transferRequestDept.trim().toLowerCase() === 'revenue department' &&
+                       doesTransferMatchSlicer(s.transferRequestDept, 'Revenue Department') &&
                        s.lineDept.trim().toLowerCase() !== 'revenue department'
                 );
 
@@ -3828,232 +4119,16 @@ export default function App() {
                     </div>
 
                     <div className="p-5 sm:p-6 pt-0">
-                      {/* Table with Frozen Student Name on Laptop and All Columns */}
-                      <div className="overflow-x-auto rounded-xl border-2 border-slate-300 max-h-[32rem] overflow-y-auto bg-white">
-                        <table className="w-full text-left text-sm whitespace-nowrap">
-                          <thead className="bg-[#1e3a5f] text-white font-black border-b-2 border-slate-400 sticky top-0 z-10">
-                          <tr>
-                            <th className="py-3 px-3.5 md:sticky md:left-0 md:z-30 bg-[#1e3a5f] w-12 text-center">S.No</th>
-                            <th className="py-3 px-3.5 md:sticky md:left-12 md:z-30 bg-[#1e3a5f] md:shadow-[2px_0_5px_-2px_rgba(0,0,0,0.18)] min-w-44">
-                              Student Name
-                            </th>
-                            <th className="py-3 px-3.5">EMIS ID</th>
-                            <th className="py-3 px-3.5">Taluk</th>
-                            <th className="py-3 px-3.5">Division</th>
-                            <th className="py-3 px-3.5">Block</th>
-                            <th className="py-3 px-3.5">School</th>
-                            <th className="py-3 px-3.5">Class</th>
-                            <th className="py-3 px-3.5">Absent Days</th>
-                            <th className="py-3 px-3.5">Gender</th>
-                            <th className="py-3 px-3.5">Repeater</th>
-                            <th className="py-3 px-3.5 min-w-32 bg-rose-900 text-white font-black border-l border-r border-rose-800">
-                              Counselling
-                            </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-blue-900 text-white font-black border-l border-r border-blue-800">
-                              Counselling By
-                            </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-indigo-900 text-white font-black border-l border-r border-indigo-800">
-                              Counsellor Name
-                            </th>
-                            <th className="py-3 px-3.5 min-w-36 bg-violet-900 text-white font-black border-l border-r border-violet-800">
-                              Counselling Date
-                            </th>
-                            <th className="py-3 px-3.5 min-w-44 bg-teal-900 text-white font-black border-l border-r border-teal-800">
-                              Transfer Request
-                            </th>
-                            <th className="py-3 px-3.5 min-w-56 bg-sky-900 text-white font-black border-l border-r border-sky-800">
-                              Dropout Reason
-                            </th>
-                            <th className="py-3 px-3.5 min-w-48 bg-amber-900 text-white font-black border-l border-r border-amber-800">
-                              Present Status
-                            </th>
-                            <th className="py-3 px-3.5">Contact No</th>
-                            <th className="py-3 px-3.5 min-w-56 bg-amber-900 text-white font-black border-l border-r border-amber-800 whitespace-normal text-center">
-                              BRTE / HM Remarks (Case Study)
-                            </th>
-                            <th className="py-3 px-3.5 min-w-56 bg-emerald-900 text-white font-black border-l border-r border-emerald-800 whitespace-normal text-center">
-                              Dept / Counsellors Remarks
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 font-medium text-slate-800">
-                          {filteredTalukStudents.map((st, idx) => {
-                            const key = st.emisId || String(st.sNo);
-                            const counsellingVal = (st.counsellingRequired === 'Yes' || st.isCounsellingNeeded) ? 'Yes' : 'No';
-                            return (
-                              <tr key={`rev-${key}-${idx}`} className="hover:bg-slate-50 transition-colors group">
-                                <td className="py-2.5 px-3.5 font-bold text-slate-600 md:sticky md:left-0 md:z-20 bg-white group-hover:bg-slate-50 text-center">
-                                  {st.sNo}
-                                </td>
-                                <td className="py-2.5 px-3.5 font-black text-slate-900 md:sticky md:left-12 md:z-20 bg-white group-hover:bg-slate-50 md:shadow-[2px_0_5px_-2px_rgba(0,0,0,0.12)]">
-                                  {st.studentName}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-700 font-bold">{st.emisId || '-'}</td>
-                                <td className="py-2.5 px-3.5 font-bold text-teal-900 bg-teal-50/60">{st.taluk}</td>
-                                <td className="py-2.5 px-3.5 text-slate-700">{st.division}</td>
-                                <td className="py-2.5 px-3.5 font-bold text-slate-800">{st.block}</td>
-                                <td className="py-2.5 px-3.5 text-slate-700 max-w-xs truncate">{st.school}</td>
-                                <td className="py-2.5 px-3.5 text-slate-800 font-bold">
-                                  Std {st.std} {st.sec ? `(${st.sec})` : ''}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-800 font-bold font-mono text-center">
-                                  {st.absentDays || '-'}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-700">{st.gender}</td>
-                                <td className="py-2.5 px-3.5">
-                                  <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                    st.isRepeater
-                                      ? 'bg-purple-100 text-purple-900 border border-purple-300'
-                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
-                                  }`}>
-                                    {st.repeaterStatus}
-                                  </span>
-                                </td>
-
-                                {/* EDITABLE COUNSELLING DROPDOWN FOR OFFICIALS (YES / NO) */}
-                                <td className="py-2 px-3 bg-rose-50/50 border-l border-r border-rose-200">
-                                  <select
-                                    value={counsellingVal}
-                                    onChange={(e) => handleCounsellingChange(key, e.target.value)}
-                                    className={`w-full min-w-[85px] text-sm font-bold py-1.5 px-2.5 rounded-lg border-2 shadow-2xs cursor-pointer ${
-                                      counsellingVal === 'Yes'
-                                        ? 'border-rose-400 bg-rose-50 text-rose-950 focus:ring-2 focus:ring-rose-500'
-                                        : 'border-slate-300 bg-white text-slate-800 focus:ring-2 focus:ring-slate-400'
-                                    }`}
-                                    title="Edit Counselling Needed (Yes/No)"
-                                  >
-                                    <option value="Yes">Yes</option>
-                                    <option value="No">No</option>
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE COUNSELLING BY (COLUMN T) DROPDOWN */}
-                                <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200">
-                                  <select
-                                    value={st.counsellingBy || ''}
-                                    onChange={(e) => handleCounsellingByChange(key, e.target.value)}
-                                    className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
-                                    title="Counselling By (Sourced from Tracker Sheet Column T)"
-                                  >
-                                    <option value="">Not Assigned</option>
-                                    {dynamicCounsellingByOptions.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                    {st.counsellingBy && !dynamicCounsellingByOptions.includes(st.counsellingBy) && (
-                                      <option value={st.counsellingBy}>{st.counsellingBy}</option>
-                                    )}
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE COUNSELLOR NAME (COLUMN U) */}
-                                <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200">
-                                  <input
-                                    type="text"
-                                    value={st.counsellorName || ''}
-                                    placeholder="Counsellor name..."
-                                    onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                    title="Counsellor Name (Column U in Google Sheet)"
-                                  />
-                                </td>
-
-                                {/* EDITABLE COUNSELLING DATE (COLUMN V) */}
-                                <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200">
-                                  <input
-                                    type="text"
-                                    value={st.counsellingDate || ''}
-                                    placeholder="Date..."
-                                    onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                    title="Counselling Given Date (Column V in Google Sheet)"
-                                  />
-                                </td>
-
-                                {/* EDITABLE TRANSFER REQUEST DEPARTMENT (COLUMN R) */}
-                                <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200">
-                                  <select
-                                    value={st.transferRequestDept || ''}
-                                    onChange={(e) => handleTransferDeptChange(key, e.target.value)}
-                                    className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer"
-                                    title="Request to Transfer Case to another Department"
-                                  >
-                                    <option value="">No Transfer</option>
-                                    {deptList.map(d => (
-                                      <option key={d} value={d}>Transfer to {d}</option>
-                                    ))}
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE DROPOUT REASON FOR OFFICIALS */}
-                                <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200">
-                                  <input
-                                    type="text"
-                                    value={st.dropoutReason || ''}
-                                    placeholder="Enter dropout reason..."
-                                    onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] text-sm py-1.5 px-3 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic"
-                                    title="Edit Dropout Reason"
-                                  />
-                                </td>
-
-                                {/* EDITABLE PRESENT STATUS DROPDOWN FOR OFFICIALS */}
-                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200">
-                                  <select
-                                    value={st.status}
-                                    onChange={(e) => handleStatusChange(key, e.target.value)}
-                                    className="w-full text-sm font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer"
-                                  >
-                                    {PRESENT_STATUS_OPTIONS.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                    {!PRESENT_STATUS_OPTIONS.includes(st.status) && (
-                                      <option value={st.status}>{st.status}</option>
-                                    )}
-                                  </select>
-                                </td>
-
-                                <td className="py-2.5 px-3.5 text-sm text-slate-800 font-bold">{st.contactNo || '-'}</td>
-
-                                {/* EDITABLE BRTE / HM REMARKS (COL X) - WRAP TEXT */}
-                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
-                                  <textarea
-                                    rows={2}
-                                    value={st.brteRemarks || ''}
-                                    placeholder="BRTE / HM Case Study..."
-                                    onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                    title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
-                                  />
-                                </td>
-
-                                {/* EDITABLE DEPT REMARKS (COL Y) - WRAP TEXT */}
-                                <td className="py-2 px-3 bg-emerald-50/40 border-l border-r border-emerald-200 whitespace-normal break-words align-top">
-                                  <textarea
-                                    rows={2}
-                                    value={st.deptRemarks || ''}
-                                    placeholder="Enter department remarks..."
-                                    onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                    title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                      <DepartmentStudentTable
+                        slicerName="Revenue Department"
+                        students={filteredTalukStudents}
+                        onDeptFieldChange={handleDeptFieldChange}
+                        onFieldBlur={() => void flushPendingSyncs(false)}
+                        highlightTaluk={true}
+                        emptyMessage="No Revenue Department student records match the selected filters."
+                      />
                     </div>
                   </div>
-                </div>
                 );
               })()}
 
@@ -4068,7 +4143,6 @@ export default function App() {
            selectedSlicer !== 'Division' && 
            selectedSlicer !== 'Line Department Overview' && 
            selectedSlicer !== 'Counselling Overview' && 
-           selectedSlicer !== 'DCPO Counsellors' && 
            selectedSlicer !== 'ICTC Counsellors' && 
            selectedSlicer !== 'PAD Counsellors' && 
            selectedSlicer !== 'Revenue Department' && (
@@ -4131,13 +4205,12 @@ export default function App() {
 
                   {/* Export Students List in Excel, Word format */}
                   {(() => {
-                    const currentDept = computedDepartments.find(d => d.name === selectedSlicer);
-                    const deptStudents = currentDept?.students || [];
+                    const deptStudents = getDeptSlicerStudents(selectedSlicer);
 
                     return (
                       <div className="flex flex-wrap items-center gap-2.5">
                         <button
-                          onClick={() => exportStudentsToExcel(deptStudents, `${selectedSlicer}_Students_${selectedMonth}`)}
+                          onClick={() => exportStudentsToExcel(deptStudents, `${selectedSlicer}_Students_${selectedMonth}`, selectedSlicer)}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
                           title="Download Excel format"
                         >
@@ -4146,7 +4219,7 @@ export default function App() {
                         </button>
 
                         <button
-                          onClick={() => exportStudentsToWord(deptStudents, `${selectedSlicer}_Students_${selectedMonth}`)}
+                          onClick={() => exportStudentsToWord(deptStudents, `${selectedSlicer}_Students_${selectedMonth}`, selectedSlicer)}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
                           title="Download Word format"
                         >
@@ -4159,11 +4232,11 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Incoming Case Transfer Requests Received Box (Column Q) */}
+              {/* Incoming Case Transfer Requests Received Box */}
               {(() => {
                 const incomingTransfers = allStudents.filter(
                   s => s.transferRequestDept &&
-                       s.transferRequestDept.trim().toLowerCase() === selectedSlicer.toLowerCase() &&
+                       doesTransferMatchSlicer(s.transferRequestDept, selectedSlicer) &&
                        s.lineDept.trim().toLowerCase() !== selectedSlicer.toLowerCase()
                 );
 
@@ -4256,8 +4329,7 @@ export default function App() {
 
               {/* 4 Summary Boxes: Uniform light grey boxes and #1e3a5f headings */}
               {(() => {
-                const currentDept = computedDepartments.find(d => d.name === selectedSlicer);
-                const deptStudents = currentDept?.students || [];
+                const deptStudents = getDeptSlicerStudents(selectedSlicer);
                 const repCount = deptStudents.filter(s => s.isRepeater).length;
                 const reEnrCount = deptStudents.filter(s => s.isReEnrolled).length;
                 const counselCount = deptStudents.filter(s => s.isCounsellingNeeded).length;
@@ -4332,8 +4404,7 @@ export default function App() {
 
               {/* Student Directory with ALL Columns */}
               {(() => {
-                const currentDept = computedDepartments.find(d => d.name === selectedSlicer);
-                const deptStudents: StudentRecord[] = currentDept?.students || [];
+                const deptStudents: StudentRecord[] = getDeptSlicerStudents(selectedSlicer);
                 const filteredStudents = deptStudents.filter((s) => 
                   !deptSearch || 
                   s.studentName.toLowerCase().includes(deptSearch.toLowerCase()) ||
@@ -4368,235 +4439,15 @@ export default function App() {
                     </div>
 
                     <div className="p-5 sm:p-6 pt-0">
-                      {/* Table with Frozen Student Name on Laptop and All Columns */}
-                      <div className="overflow-x-auto rounded-xl border-2 border-slate-300 max-h-[32rem] overflow-y-auto bg-white">
-                        <table className="w-full text-left text-sm whitespace-nowrap">
-                          <thead className="bg-[#1e3a5f] text-white font-black border-b-2 border-slate-400 sticky top-0 z-10">
-                            <tr>
-                              <th className="py-3 px-3.5 md:sticky md:left-0 md:z-30 bg-[#1e3a5f] w-12 text-center">S.No</th>
-                              <th className="py-3 px-3.5 md:sticky md:left-12 md:z-30 bg-[#1e3a5f] md:shadow-[2px_0_5px_-2px_rgba(0,0,0,0.18)] min-w-44">
-                                Student Name
-                              </th>
-                              <th className="py-3 px-3.5">EMIS ID</th>
-                              <th className="py-3 px-3.5">Division</th>
-                              <th className="py-3 px-3.5">Taluk</th>
-                              <th className="py-3 px-3.5">Block</th>
-                              <th className="py-3 px-3.5">School</th>
-                              <th className="py-3 px-3.5">Category</th>
-                              <th className="py-3 px-3.5">Gender</th>
-                              <th className="py-3 px-3.5">Class</th>
-                              <th className="py-3 px-3.5">Absent Days</th>
-                              <th className="py-3 px-3.5">Address</th>
-                              <th className="py-3 px-3.5">Contact No</th>
-                              <th className="py-3 px-3.5">Repeater</th>
-                              <th className="py-3 px-3.5 min-w-32 bg-rose-900 text-white font-black border-l border-r border-rose-800">
-                                Counselling
-                              </th>
-                              <th className="py-3 px-3.5 min-w-44 bg-blue-900 text-white font-black border-l border-r border-blue-800">
-                                Counselling By
-                              </th>
-                              <th className="py-3 px-3.5 min-w-44 bg-indigo-900 text-white font-black border-l border-r border-indigo-800">
-                                Counsellor Name
-                              </th>
-                              <th className="py-3 px-3.5 min-w-36 bg-violet-900 text-white font-black border-l border-r border-violet-800">
-                                Counselling Date
-                              </th>
-                              <th className="py-3 px-3.5 min-w-44 bg-teal-900 text-white font-black border-l border-r border-teal-800">
-                                Transfer Request
-                              </th>
-                              <th className="py-3 px-3.5 min-w-56 bg-sky-900 text-white font-black border-l border-r border-sky-800">
-                                Dropout Reason
-                              </th>
-                              <th className="py-3 px-3.5 min-w-48 bg-amber-900 text-white font-black border-l border-r border-amber-800">
-                                Present Status
-                              </th>
-                              <th className="py-3 px-3.5 min-w-56 bg-amber-900 text-white font-black border-l border-r border-amber-800 whitespace-normal text-center">
-                                BRTE / HM Remarks (Case Study)
-                              </th>
-                              <th className="py-3 px-3.5 min-w-56 bg-emerald-900 text-white font-black border-l border-r border-emerald-800 whitespace-normal text-center">
-                                Dept / Counsellors Remarks
-                              </th>
-                            </tr>
-                          </thead>
-                        <tbody className="divide-y divide-slate-200 font-medium text-slate-800">
-                          {filteredStudents.map((st, idx) => {
-                            const key = st.emisId || String(st.sNo);
-                            const counsellingVal = (st.counsellingRequired === 'Yes' || st.isCounsellingNeeded) ? 'Yes' : 'No';
-                            return (
-                              <tr key={`st-${key}-${idx}`} className="hover:bg-slate-50 transition-colors group">
-                                <td className="py-2.5 px-3.5 font-bold text-slate-600 md:sticky md:left-0 md:z-20 bg-white group-hover:bg-slate-50 text-center">
-                                  {st.sNo}
-                                </td>
-                                <td className="py-2.5 px-3.5 font-black text-slate-900 md:sticky md:left-12 md:z-20 bg-white group-hover:bg-slate-50 md:shadow-[2px_0_5px_-2px_rgba(0,0,0,0.12)]">
-                                  {st.studentName}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-700 font-bold">{st.emisId || '-'}</td>
-                                <td className="py-2.5 px-3.5 text-slate-700">{st.division}</td>
-                                <td className="py-2.5 px-3.5 font-bold text-slate-800">{st.taluk}</td>
-                                <td className="py-2.5 px-3.5 font-bold text-slate-800">{st.block}</td>
-                                <td className="py-2.5 px-3.5 text-slate-700 max-w-xs truncate">{st.school}</td>
-                                <td className="py-2.5 px-3.5 text-slate-600">{st.category}</td>
-                                <td className="py-2.5 px-3.5 text-slate-700">{st.gender}</td>
-                                <td className="py-2.5 px-3.5 text-slate-800 font-bold">
-                                  Std {st.std} {st.sec ? `(${st.sec})` : ''}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-800 font-bold font-mono text-center">
-                                  {st.absentDays || '-'}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-slate-600 max-w-xs truncate">{st.address || '-'}</td>
-                                <td className="py-2.5 px-3.5 text-slate-800 font-bold">{st.contactNo || '-'}</td>
-                                <td className="py-2.5 px-3.5">
-                                  <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                    st.isRepeater
-                                      ? 'bg-purple-100 text-purple-900 border border-purple-300'
-                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
-                                  }`}>
-                                    {st.repeaterStatus}
-                                  </span>
-                                </td>
-
-                                {/* EDITABLE COUNSELLING DROPDOWN FOR OFFICIALS (YES / NO) */}
-                                <td className="py-2 px-3 bg-rose-50/50 border-l border-r border-rose-200">
-                                  <select
-                                    value={counsellingVal}
-                                    onChange={(e) => handleCounsellingChange(key, e.target.value)}
-                                    className={`w-full min-w-[85px] text-sm font-bold py-1.5 px-2.5 rounded-lg border-2 shadow-2xs cursor-pointer ${
-                                      counsellingVal === 'Yes'
-                                        ? 'border-rose-400 bg-rose-50 text-rose-950 focus:ring-2 focus:ring-rose-500'
-                                        : 'border-slate-300 bg-white text-slate-800 focus:ring-2 focus:ring-slate-400'
-                                    }`}
-                                    title="Edit Counselling Needed (Yes/No)"
-                                  >
-                                    <option value="Yes">Yes</option>
-                                    <option value="No">No</option>
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE COUNSELLING BY (COLUMN T) DROPDOWN */}
-                                <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200">
-                                  <select
-                                    value={st.counsellingBy || ''}
-                                    onChange={(e) => handleCounsellingByChange(key, e.target.value)}
-                                    className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
-                                    title="Counselling By (Sourced from Tracker Sheet Column T)"
-                                  >
-                                    <option value="">Not Assigned</option>
-                                    {dynamicCounsellingByOptions.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                    {st.counsellingBy && !dynamicCounsellingByOptions.includes(st.counsellingBy) && (
-                                      <option value={st.counsellingBy}>{st.counsellingBy}</option>
-                                    )}
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE COUNSELLOR NAME (COLUMN U) */}
-                                <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200">
-                                  <input
-                                    type="text"
-                                    value={st.counsellorName || ''}
-                                    placeholder="Counsellor name..."
-                                    onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                    title="Counsellor Name (Column U in Google Sheet)"
-                                  />
-                                </td>
-
-                                {/* EDITABLE COUNSELLING DATE (COLUMN V) */}
-                                <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200">
-                                  <input
-                                    type="text"
-                                    value={st.counsellingDate || ''}
-                                    placeholder="Date..."
-                                    onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[120px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic"
-                                    title="Counselling Given Date (Column V in Google Sheet)"
-                                  />
-                                </td>
-
-                                {/* EDITABLE TRANSFER REQUEST DEPARTMENT (COLUMN R) */}
-                                <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200">
-                                  <select
-                                    value={st.transferRequestDept || ''}
-                                    onChange={(e) => handleTransferDeptChange(key, e.target.value)}
-                                    className="w-full min-w-[150px] text-xs font-bold py-1 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer"
-                                    title="Request to Transfer Case to another Department"
-                                  >
-                                    <option value="">No Transfer</option>
-                                    {deptList.map(d => (
-                                      <option key={d} value={d}>Transfer to {d}</option>
-                                    ))}
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE DROPOUT REASON FOR OFFICIALS */}
-                                <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200">
-                                  <input
-                                    type="text"
-                                    value={st.dropoutReason || ''}
-                                    placeholder="Enter dropout reason..."
-                                    onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] text-sm py-1.5 px-3 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs font-medium placeholder:text-slate-400 placeholder:italic"
-                                    title="Edit Dropout Reason"
-                                  />
-                                </td>
-
-                                {/* EDITABLE PRESENT STATUS DROPDOWN FOR OFFICIALS */}
-                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200">
-                                  <select
-                                    value={st.status}
-                                    onChange={(e) => handleStatusChange(key, e.target.value)}
-                                    className="w-full text-sm font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer"
-                                  >
-                                    {PRESENT_STATUS_OPTIONS.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                    {!PRESENT_STATUS_OPTIONS.includes(st.status) && (
-                                      <option value={st.status}>{st.status}</option>
-                                    )}
-                                  </select>
-                                </td>
-
-                                {/* EDITABLE BRTE / HM REMARKS (COL X) - WRAP TEXT */}
-                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
-                                  <textarea
-                                    rows={2}
-                                    value={st.brteRemarks || ''}
-                                    placeholder="BRTE / HM Case Study..."
-                                    onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                    title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
-                                  />
-                                </td>
-
-                                {/* EDITABLE DEPT REMARKS (COL Y) - WRAP TEXT */}
-                                <td className="py-2 px-3 bg-emerald-50/40 border-l border-r border-emerald-200 whitespace-normal break-words align-top">
-                                  <textarea
-                                    rows={2}
-                                    value={st.deptRemarks || ''}
-                                    placeholder="Enter department remarks..."
-                                    onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
-                                    onBlur={() => void flushPendingSyncs(false)}
-                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-3 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                    title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                      <DepartmentStudentTable
+                        slicerName={selectedSlicer}
+                        students={filteredStudents}
+                        onDeptFieldChange={handleDeptFieldChange}
+                        onFieldBlur={() => void flushPendingSyncs(false)}
+                        emptyMessage={`No student records match your search for ${selectedSlicer}.`}
+                      />
                     </div>
                   </div>
-                </div>
                 );
               })()}
 

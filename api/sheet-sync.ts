@@ -1,5 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycby-qstAqLahLZR1KxfykIZ1Fk-BXKeOMxptgGfMElu2d8MJFWse_zhm-4t_xkseewKn9A/exec';
+
+function normalizeAppsScriptUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://script.google.com/macros/s/${trimmed}/exec`;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -13,15 +23,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).end();
   }
 
-  const webhookUrl =
+  const webhookUrl = normalizeAppsScriptUrl(
     (req.method === 'GET'
       ? (req.query.webhookUrl as string)
       : (req.body?.webhookUrl as string)) ||
     process.env.GOOGLE_APPS_SCRIPT_URL ||
     process.env.VITE_APPS_SCRIPT_URL ||
-    '';
+    DEFAULT_APPS_SCRIPT_URL
+  );
 
-  const envUrlExists = Boolean(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL);
+  const envUrlExists = Boolean(
+    process.env.GOOGLE_APPS_SCRIPT_URL ||
+    process.env.VITE_APPS_SCRIPT_URL ||
+    DEFAULT_APPS_SCRIPT_URL
+  );
 
   if (req.method === 'GET') {
     if (!webhookUrl) {

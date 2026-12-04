@@ -3,7 +3,7 @@ import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { SPREADSHEET_ID, MONTH_TABS, processSheetCSV, fetchLiveCredentials, fetchLiveMonthTabs, DEFAULT_DEPARTMENT_CREDENTIALS } from './src/sheetData.js';
+import { SPREADSHEET_ID, MONTH_TABS, DEPARTMENT_TABS, processSheetCSV, fetchLiveCredentials, fetchLiveMonthTabs, fetchAndMergeDepartmentTabs, DEFAULT_DEPARTMENT_CREDENTIALS } from './src/sheetData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,21 +24,23 @@ let cachedCredentials: any = null;
 let credentialsTimestamp = 0;
 
 let cachedMonthTabs: Record<string, string> = { ...MONTH_TABS };
-let cachedAvailableMonths: string[] = ['Sep 2026', 'Oct 2026'];
+let cachedDepartmentTabs: Record<string, string> = { ...DEPARTMENT_TABS };
+let cachedAvailableMonths: string[] = ['Oct 2026', 'Nov 2026'];
 let monthTabsTimestamp = 0;
 
 async function getOrFetchMonthTabs() {
   if (Date.now() - monthTabsTimestamp < CACHE_TTL_MS) {
-    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths };
+    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths, departmentTabs: cachedDepartmentTabs };
   }
   try {
     const live = await fetchLiveMonthTabs();
     cachedMonthTabs = { ...MONTH_TABS, ...live.tabs };
+    cachedDepartmentTabs = { ...DEPARTMENT_TABS, ...(live.departmentTabs || {}) };
     cachedAvailableMonths = live.availableMonths;
     monthTabsTimestamp = Date.now();
-    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths };
+    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths, departmentTabs: cachedDepartmentTabs };
   } catch {
-    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths };
+    return { tabs: cachedMonthTabs, availableMonths: cachedAvailableMonths, departmentTabs: cachedDepartmentTabs };
   }
 }
 
@@ -75,13 +77,13 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
     return { data: cacheStore[cacheKey].data, cached: true, timestamp: cacheStore[cacheKey].timestamp };
   }
 
-  const { tabs, availableMonths } = await getOrFetchMonthTabs();
+  const { tabs, availableMonths, departmentTabs } = await getOrFetchMonthTabs();
   const targetGid = tabs[normalizedMonth] || tabs[month] || MONTH_TABS[normalizedMonth];
 
   if (!targetGid) {
     // Tab doesn't exist in sheet yet, return empty payload for that month
     const creds = await getOrFetchCredentials();
-    const emptyPayload = processSheetCSV('"S.No","Division Name","Taluk Name","Block Name","School Name","Student Name","Category","EMIS_ID","Gender","Std","Sec","Absent Days","Address ","Contact No","Repeater or Not","Line Department","Dropout Reason","Request to Transfer Department","Counselling Required","Counselling By","Counsellor Name","Counselling given date","Present Status","BRTE / HM REMARKS ( CASE STUDY)","Department / Counsellors Remarks"\n', normalizedMonth);
+    const emptyPayload = processSheetCSV('"S.No","Division Name","Taluk Name","Block Name","School Name","Student Name","Category","EMIS_ID","Gender","Std","Sec","Absent Days","Address ","Contact No","Repeater or Not","Dropout Reason","Counselling Required","Line Department","Request to Transfer Department","Present Status","BRTE / HM REMARKS ( CASE STUDY)","Department / Counsellors Remarks"\n', normalizedMonth);
     emptyPayload.availableMonths = availableMonths;
     emptyPayload.credentials = creds;
 
@@ -93,14 +95,20 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
   }
 
   try {
+    const ts = Date.now();
+    const fetchMonthCsv = async () => {
+      const exportRes = await fetch(
+        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${targetGid}&_ts=${ts}`,
+        { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+      );
+      if (exportRes.ok) return exportRes;
+      return fetch(
+        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${ts}`,
+        { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+      );
+    };
     const [sheetRes, creds] = await Promise.all([
-      fetch(
-        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`,
-        {
-          headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' },
-          cache: 'no-store',
-        }
-      ),
+      fetchMonthCsv(),
       getOrFetchCredentials(),
     ]);
 
@@ -109,7 +117,10 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
     }
 
     const csvText = await sheetRes.text();
-    const payload = processSheetCSV(csvText, normalizedMonth);
+    const payload = await fetchAndMergeDepartmentTabs(
+      processSheetCSV(csvText, normalizedMonth),
+      departmentTabs
+    );
     payload.availableMonths = availableMonths;
     payload.credentials = creds;
 
@@ -157,14 +168,29 @@ app.get('/api/credentials', async (_req, res) => {
   }
 });
 
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycby-qstAqLahLZR1KxfykIZ1Fk-BXKeOMxptgGfMElu2d8MJFWse_zhm-4t_xkseewKn9A/exec';
+
+function normalizeAppsScriptUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://script.google.com/macros/s/${trimmed}/exec`;
+}
+
 app.get('/api/sheet-sync', async (req, res) => {
-  const webhookUrl =
+  const webhookUrl = normalizeAppsScriptUrl(
     (req.query.webhookUrl as string) ||
     process.env.GOOGLE_APPS_SCRIPT_URL ||
     process.env.VITE_APPS_SCRIPT_URL ||
-    '';
+    DEFAULT_APPS_SCRIPT_URL
+  );
 
-  const envUrlExists = Boolean(process.env.GOOGLE_APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL);
+  const envUrlExists = Boolean(
+    process.env.GOOGLE_APPS_SCRIPT_URL ||
+    process.env.VITE_APPS_SCRIPT_URL ||
+    DEFAULT_APPS_SCRIPT_URL
+  );
 
   if (!webhookUrl) {
     return res.json({
@@ -194,11 +220,12 @@ app.get('/api/sheet-sync', async (req, res) => {
 });
 
 app.post('/api/sheet-sync', async (req, res) => {
-  const webhookUrl =
+  const webhookUrl = normalizeAppsScriptUrl(
     (req.body?.webhookUrl as string) ||
     process.env.GOOGLE_APPS_SCRIPT_URL ||
     process.env.VITE_APPS_SCRIPT_URL ||
-    '';
+    DEFAULT_APPS_SCRIPT_URL
+  );
 
   if (!webhookUrl) {
     return res.status(400).json({

@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { StudentRecord, DepartmentAbstract } from './sheetData';
+import { DEPARTMENT_SCHEMAS } from './departmentSchemas';
 
 export interface DivisionBlockSummary {
   name: string;
@@ -18,42 +19,115 @@ export interface DivisionExportData {
   blocks: DivisionBlockSummary[];
 }
 
-export function exportStudentsToExcel(students: StudentRecord[], filename: string) {
-  const exportData = students.map((s, index) => ({
-    'S.No': s.sNo || index + 1,
-    'Student Name': s.studentName,
-    'EMIS ID': s.emisId || '-',
-    'Division Name': s.division,
-    'Taluk Name': s.taluk,
-    'Block Name': s.block,
-    'School Name': s.school,
-    'Category': s.category,
-    'Gender': s.gender,
-    'Standard': s.std,
-    'Section': s.sec,
-    'Absent Days': s.absentDays || '-',
-    'Address': s.address,
-    'Contact No': s.contactNo,
-    'Repeater or Not': s.repeaterStatus,
-    'Line Department': s.lineDept,
-    'Dropout Reason': s.dropoutReason,
-    'Request to Transfer Department': s.transferRequestDept || '-',
-    'Counselling Required': s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No'),
-    'Counselling By': s.counsellingBy || 'Not assigned',
-    'Counsellor Name': s.counsellorName || '-',
-    'Counselling Given Date': s.counsellingDate || '-',
-    'Present Status': s.status,
-    'BRTE / HM Remarks (Case Study)': s.brteRemarks || '-',
-    'Department / Counsellors Remarks': s.deptRemarks || '-',
-  }));
+function formatExportYN(val: string | undefined): string {
+  const clean = (val || '').trim().toLowerCase();
+  if (!clean) return '-';
+  if (clean === 'y' || clean === 'yes' || clean === 'true') return 'Yes';
+  if (clean === 'n' || clean === 'no' || clean === 'false') return 'No';
+  return val || '-';
+}
+
+function getExportFieldVal(s: StudentRecord, key: string): string {
+  switch (key) {
+    case 'reAdmitted':
+      return formatExportYN(s.reAdmitted);
+    case 'problemIdentification':
+      return s.problemIdentification || '-';
+    case 'presentHealthSituation':
+      return s.presentHealthSituation || '-';
+    case 'fitForSchool':
+      return formatExportYN(s.fitForSchool);
+    case 'involvedInLabour':
+      return formatExportYN(s.involvedInLabour);
+    case 'involvedInFishing':
+      return formatExportYN(s.involvedInFishing);
+    case 'whereEmployed':
+      return s.whereEmployed || '-';
+    case 'dropoutReason':
+      return s.dropoutReason || '-';
+    case 'counsellorName':
+      return s.counsellorName || '-';
+    case 'counsellingDate':
+      return s.counsellingDate || '-';
+    case 'typeOfCounselling':
+      return s.typeOfCounselling || '-';
+    case 'transferRequestDept':
+      return /district child protection/i.test(s.transferRequestDept || '') ? 'DCPO' : (s.transferRequestDept || '-');
+    case 'counsellingYN':
+      return formatExportYN(s.counsellingYN) !== '-' ? formatExportYN(s.counsellingYN) : (s.isCounsellingNeeded ? 'Yes' : '-');
+    case 'actionTakenRemarks':
+      return s.actionTakenRemarks || s.deptRemarks || '-';
+    default:
+      return '-';
+  }
+}
+
+export function exportStudentsToExcel(
+  students: StudentRecord[],
+  filename: string,
+  departmentName?: string
+) {
+  const schema = departmentName ? DEPARTMENT_SCHEMAS[departmentName] : undefined;
+
+  const exportData = students.map((s, index) => {
+    if (schema) {
+      const row: Record<string, string | number> = {
+        'S.No': s.sNo || index + 1,
+        'Division Name': s.division,
+        'Taluk Name': s.taluk,
+        'Block Name': s.block,
+        'School Name': s.school,
+        'Student Name': s.studentName,
+        'Category': s.category,
+        'EMIS ID': s.emisId || '-',
+        'Gender': s.gender,
+        'Std': s.std,
+        'Sec': s.sec,
+        'Absent Days': s.absentDays || '-',
+        'Address': s.address,
+        'Contact No': s.contactNo,
+      };
+      schema.fields.forEach((f) => {
+        row[f.label] = getExportFieldVal(s, f.key);
+      });
+      return row;
+    }
+
+    return {
+      'S.No': s.sNo || index + 1,
+      'Student Name': s.studentName,
+      'EMIS ID': s.emisId || '-',
+      'Division Name': s.division,
+      'Taluk Name': s.taluk,
+      'Block Name': s.block,
+      'School Name': s.school,
+      'Category': s.category,
+      'Gender': s.gender,
+      'Standard': s.std,
+      'Section': s.sec,
+      'Absent Days': s.absentDays || '-',
+      'Address': s.address,
+      'Contact No': s.contactNo,
+      'Repeater or Not': s.repeaterStatus,
+      'Line Department': s.lineDept,
+      'Dropout Reason': s.dropoutReason || '-',
+      'Request to Transfer Department': s.transferRequestDept || '-',
+      'Counselling Required': s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No'),
+      'Counselling By': s.counsellingBy || 'Not assigned',
+      'Counsellor Name': s.counsellorName || '-',
+      'Counselling Given Date': s.counsellingDate || '-',
+      'Present Status': s.status,
+      'BRTE / HM Remarks (Case Study)': s.brteRemarks || '-',
+      'Department / Counsellors Remarks': s.deptRemarks || '-',
+    };
+  });
 
   const worksheet = XLSX.utils.json_to_sheet(exportData);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Students');
-  
-  // Auto-fit column widths
-  const maxProps = Object.keys(exportData[0] || {}).map(key => ({
-    wch: Math.max(key.length, 14)
+
+  const maxProps = Object.keys(exportData[0] || {}).map((key) => ({
+    wch: Math.max(key.length, 14),
   }));
   worksheet['!cols'] = maxProps;
 
@@ -280,31 +354,118 @@ export function exportAbstractToExcel(abstracts: DepartmentAbstract[], filename:
   XLSX.writeFile(workbook, `${filename.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`);
 }
 
-export function exportStudentsToWord(students: StudentRecord[], title: string) {
-  const tableRows = students.map((s, index) => `
-    <tr>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.sNo || index + 1}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.studentName}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.emisId || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.division}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.taluk}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.block}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.school}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Std ${s.std} ${s.sec ? `(${s.sec})` : ''}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.absentDays || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.gender}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.lineDept}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.dropoutReason || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${s.transferRequestDept ? '#0369a1' : '#64748b'};">${s.transferRequestDept || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${(s.counsellingRequired === 'Yes' || s.isCounsellingNeeded) ? '#be123c' : '#334155'};">${s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No')}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.counsellingBy || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.counsellorName || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.counsellingDate || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:#047857;">${s.status}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.brteRemarks || '-'}</td>
-      <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.deptRemarks || '-'}</td>
-    </tr>
-  `).join('');
+export function exportStudentsToWord(
+  students: StudentRecord[],
+  title: string,
+  departmentName?: string
+) {
+  const schema = departmentName ? DEPARTMENT_SCHEMAS[departmentName] : undefined;
+
+  const theadHtml = schema
+    ? `
+      <tr>
+        <th>S.No</th>
+        <th>Division</th>
+        <th>Taluk</th>
+        <th>Block</th>
+        <th>School</th>
+        <th>Student Name</th>
+        <th>Category</th>
+        <th>EMIS ID</th>
+        <th>Gender</th>
+        <th>Std</th>
+        <th>Sec</th>
+        <th>Absent Days</th>
+        <th>Address</th>
+        <th>Contact No</th>
+        ${schema.fields.map((f) => `<th>${f.label}</th>`).join('')}
+      </tr>
+    `
+    : `
+      <tr>
+        <th>S.No</th>
+        <th>Student Name</th>
+        <th>EMIS ID</th>
+        <th>Division</th>
+        <th>Taluk</th>
+        <th>Block</th>
+        <th>School</th>
+        <th>Class</th>
+        <th>Absent Days</th>
+        <th>Gender</th>
+        <th>Line Dept</th>
+        <th>Dropout Reason</th>
+        <th>Transfer Req</th>
+        <th>Counselling</th>
+        <th>Counselling By</th>
+        <th>Counsellor Name</th>
+        <th>Counselling Date</th>
+        <th>Present Status</th>
+        <th>BRTE / HM Remarks (Case Study)</th>
+        <th>Department Remarks</th>
+      </tr>
+    `;
+
+  const tableRows = schema
+    ? students
+        .map(
+          (s, index) => `
+          <tr>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.sNo || index + 1}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.division}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.taluk}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.block}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.school}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.studentName}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.category}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.emisId || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.gender}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.std}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.sec}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.absentDays || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.address || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.contactNo || '-'}</td>
+            ${schema.fields
+              .map(
+                (f) =>
+                  `<td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${getExportFieldVal(
+                    s,
+                    f.key
+                  )}</td>`
+              )
+              .join('')}
+          </tr>
+        `
+        )
+        .join('')
+    : students
+        .map(
+          (s, index) => `
+          <tr>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.sNo || index + 1}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.studentName}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.emisId || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.division}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.taluk}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.block}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.school}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Std ${s.std} ${s.sec ? `(${s.sec})` : ''}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.absentDays || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.gender}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.lineDept}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.dropoutReason || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${s.transferRequestDept ? '#0369a1' : '#64748b'};">${s.transferRequestDept || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${(s.counsellingRequired === 'Yes' || s.isCounsellingNeeded) ? '#be123c' : '#334155'};">${s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No')}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.counsellingBy || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.counsellorName || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.counsellingDate || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:#047857;">${s.status}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.brteRemarks || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.deptRemarks || '-'}</td>
+          </tr>
+        `
+        )
+        .join('');
 
   const html = `
     <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
@@ -323,28 +484,7 @@ export function exportStudentsToWord(students: StudentRecord[], title: string) {
       <h3>${title} | Total Records: ${students.length} | Generated: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</h3>
       <table>
         <thead>
-          <tr>
-            <th>S.No</th>
-            <th>Student Name</th>
-            <th>EMIS ID</th>
-            <th>Division</th>
-            <th>Taluk</th>
-            <th>Block</th>
-            <th>School</th>
-            <th>Class</th>
-            <th>Absent Days</th>
-            <th>Gender</th>
-            <th>Line Dept</th>
-            <th>Dropout Reason</th>
-            <th>Transfer Req</th>
-            <th>Counselling</th>
-            <th>Counselling By</th>
-            <th>Counsellor Name</th>
-            <th>Counselling Date</th>
-            <th>Present Status</th>
-            <th>BRTE / HM Remarks (Case Study)</th>
-            <th>Department Remarks</th>
-          </tr>
+          ${theadHtml}
         </thead>
         <tbody>
           ${tableRows}
@@ -365,8 +505,8 @@ export function exportStudentsToWord(students: StudentRecord[], title: string) {
   URL.revokeObjectURL(url);
 }
 
-export function exportStudentsToDocs(students: StudentRecord[], title: string) {
-  exportStudentsToWord(students, title);
+export function exportStudentsToDocs(students: StudentRecord[], title: string, departmentName?: string) {
+  exportStudentsToWord(students, title, departmentName);
 }
 
 // Format a student record into standardized Excel row object
