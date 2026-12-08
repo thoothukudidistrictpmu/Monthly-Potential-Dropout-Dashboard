@@ -53,6 +53,8 @@ function getExportFieldVal(s: StudentRecord, key: string): string {
       return s.typeOfCounselling || '-';
     case 'transferRequestDept':
       return /district child protection/i.test(s.transferRequestDept || '') ? 'DCPO' : (s.transferRequestDept || '-');
+    case 'transferReason':
+      return s.transferReason || '-';
     case 'counsellingYN':
       return formatExportYN(s.counsellingYN) !== '-' ? formatExportYN(s.counsellingYN) : (s.isCounsellingNeeded ? 'Yes' : '-');
     case 'actionTakenRemarks':
@@ -112,6 +114,7 @@ export function exportStudentsToExcel(
       'Line Department': s.lineDept,
       'Dropout Reason': s.dropoutReason || '-',
       'Request to Transfer Department': s.transferRequestDept || '-',
+      'Reason for Transfer': s.transferReason || '-',
       'Counselling Required': s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No'),
       'Counselling By': s.counsellingBy || 'Not assigned',
       'Counsellor Name': s.counsellorName || '-',
@@ -396,6 +399,7 @@ export function exportStudentsToWord(
         <th>Line Dept</th>
         <th>Dropout Reason</th>
         <th>Transfer Req</th>
+        <th>Reason for Transfer</th>
         <th>Counselling</th>
         <th>Counselling By</th>
         <th>Counsellor Name</th>
@@ -455,6 +459,7 @@ export function exportStudentsToWord(
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.lineDept}</td>
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.dropoutReason || '-'}</td>
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${s.transferRequestDept ? '#0369a1' : '#64748b'};">${s.transferRequestDept || '-'}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.transferReason || '-'}</td>
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;color:${(s.counsellingRequired === 'Yes' || s.isCounsellingNeeded) ? '#be123c' : '#334155'};">${s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No')}</td>
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;font-weight:bold;">${s.counsellingBy || '-'}</td>
             <td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${s.counsellorName || '-'}</td>
@@ -530,6 +535,7 @@ export function formatStudentRecordForExcel(s: StudentRecord, index: number) {
     'Line Department': s.lineDept,
     'Dropout Reason': s.dropoutReason,
     'Request to Transfer Department': s.transferRequestDept || '-',
+    'Reason for Transfer': s.transferReason || '-',
     'Counselling Required': s.counsellingRequired || (s.isCounsellingNeeded ? 'Yes' : 'No'),
     'Counselling By': s.counsellingBy || 'Not assigned',
     'Counsellor Name': s.counsellorName || '-',

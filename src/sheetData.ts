@@ -278,6 +278,7 @@ export interface StudentRecord {
   lineDept: string;
   dropoutReason: string;
   transferRequestDept: string;
+  transferReason?: string;
   counsellingRequired: string;
   isCounsellingNeeded: boolean;
   counsellingBy: string;
@@ -548,6 +549,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const lineDeptIdx = getColIdx(['line department', 'line dept'], ['department', 'dept'], 17);
   const dropoutReasonIdx = getColIdx(['dropout reason', 'reason for dropout'], ['dropout reason', 'reason'], 15);
   const transferDeptIdx = getColIdx(['request to transfer department', 'transfer to other dept', 'request to transfer', 'transfer department', 'transfer to department', 'transfer dept', 'request to change cases'], ['transfer'], 18);
+  const transferReasonIdx = getColIdx(['reason for transfer', 'transfer reason'], ['reason for transfer'], -1);
   const counsellingIdx = getColIdx(['counselling required', 'counsellingrequired', 'counselling needed', 'counselling\nrequired', 'counselling', 'counsellor'], ['counselling required', 'counsellingrequired'], 16);
   const counsellingByIdx = getColIdx(['counselling by', 'counselled by'], ['counselling by'], -1);
   const counsellorNameIdx = getColIdx(['counsellor name', 'counselor name'], ['counsellor name', 'counselor name'], -1);
@@ -556,8 +558,8 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const brteRemarksIdx = getColIdx(['brte / hm remarks ( case study)', 'brte / hm remarks (case study)', 'brte / hm remarks', 'brte remarks', 'case study', 'hm remarks'], ['brte', 'case study'], 20);
   const deptRemarksIdx = getColIdx(['action taken / remarks', 'department / counsellors remarks', 'department remarks', 'counsellors remarks', 'counsellor remarks'], ['action taken', 'department / counsellors', 'counsellor remarks', 'counsellors remarks'], 21);
   const reAdmittedIdx = getColIdx(['re-admitted', 'readmitted', 're admitted'], ['re-admitted', 'readmitted'], -1);
-  const problemIdentIdx = getColIdx(['problem identification'], ['problem identification'], -1);
-  const presentHealthIdx = getColIdx(['present health situation'], ['present health'], -1);
+  const problemIdentIdx = getColIdx(['health issue/ diagnosis', 'health issue / diagnosis', 'health issue', 'problem identification'], ['health issue', 'diagnosis', 'problem identification'], -1);
+  const presentHealthIdx = getColIdx(['present health', 'present health situation'], ['present health'], -1);
   const fitForSchoolIdx = getColIdx(['fit for school'], ['fit for school'], -1);
   const involvedLabourIdx = getColIdx(['involved in labour or employment', 'involved in labour'], ['involved in labour'], -1);
   const involvedFishingIdx = getColIdx(['involved in fishing'], ['involved in fishing'], -1);
@@ -568,7 +570,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const knownIndices = new Set([
     sNoIdx, divisionIdx, talukIdx, blockIdx, schoolIdx, categoryIdx, emisIdx,
     nameIdx, genderIdx, stdIdx, secIdx, absentDaysIdx, addressIdx, contactIdx, repeaterIdx,
-    lineDeptIdx, dropoutReasonIdx, transferDeptIdx, counsellingIdx, counsellingByIdx,
+    lineDeptIdx, dropoutReasonIdx, transferDeptIdx, transferReasonIdx, counsellingIdx, counsellingByIdx,
     counsellorNameIdx, counsellingDateIdx, statusIdx, brteRemarksIdx, deptRemarksIdx, remarksIdx,
     reAdmittedIdx, problemIdentIdx, presentHealthIdx, fitForSchoolIdx,
     involvedLabourIdx, involvedFishingIdx, whereEmployedIdx, typeOfCounsellingIdx,
@@ -813,6 +815,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       lineDept: assignedDept,
       dropoutReason: (r[dropoutReasonIdx] || '').trim(),
       transferRequestDept: normalizedTransfer,
+      transferReason: transferReasonIdx >= 0 ? (r[transferReasonIdx] || '').trim() : '',
       counsellingRequired: counsellingVal || 'No',
       isCounsellingNeeded,
       counsellingBy: counsellingByIdx >= 0 ? (r[counsellingByIdx] || '').trim() : '',
@@ -1075,8 +1078,8 @@ export async function fetchAndMergeDepartmentTabs(
           emisIdx: findIdx(['emis_id', 'emis id', 'emis']),
           nameIdx: findIdx(['student name', 'name of the student']),
           reAdmittedIdx: findIdx(['re-admitted', 'readmitted', 're admitted']),
-          problemIdx: findIdx(['problem identification']),
-          healthIdx: findIdx(['present health situation']),
+          problemIdx: findIdx(['health issue/ diagnosis', 'health issue / diagnosis', 'health issue', 'problem identification']),
+          healthIdx: findIdx(['present health', 'present health situation']),
           fitIdx: findIdx(['fit for school']),
           labourIdx: findIdx(['involved in labour or employment', 'involved in labour']),
           fishingIdx: findIdx(['involved in fishing']),
@@ -1084,6 +1087,7 @@ export async function fetchAndMergeDepartmentTabs(
           typeCounselIdx: findIdx(['type of counselling']),
           counselIdx: findIdx(['counselling needed', 'counselling required', 'counselling', 'counsellor required', 'counsellor']),
           transferIdx: findIdx(['transfer to other dept', 'request to transfer']),
+          transferReasonIdx: findIdx(['reason for transfer', 'transfer reason']),
           reasonIdx: findIdx(['dropout reason', 'reason for dropout']),
           counselorNameIdx: findIdx(['counsellor name', 'counselor name']),
           dateCounselIdx: findIdx(['date of counselling', 'counselling given date', 'counselling date']),
@@ -1149,7 +1153,8 @@ export async function fetchAndMergeDepartmentTabs(
         const counselVal =
           activeIndices.counselIdx >= 0 &&
           activeIndices.counselIdx !== activeIndices.counselorNameIdx &&
-          activeIndices.counselIdx !== activeIndices.typeCounselIdx
+          activeIndices.counselIdx !== activeIndices.typeCounselIdx &&
+          activeIndices.counselIdx !== activeIndices.dateCounselIdx
             ? getVal(activeIndices.counselIdx)
             : '';
         if (counselVal) {
@@ -1162,6 +1167,9 @@ export async function fetchAndMergeDepartmentTabs(
         if (activeIndices.transferIdx >= 0 && getVal(activeIndices.transferIdx)) {
           const rawTr = getVal(activeIndices.transferIdx);
           target.transferRequestDept = /district child protection/i.test(rawTr) ? 'DCPO' : rawTr;
+        }
+        if (activeIndices.transferReasonIdx >= 0 && getVal(activeIndices.transferReasonIdx)) {
+          target.transferReason = getVal(activeIndices.transferReasonIdx);
         }
         if (activeIndices.reasonIdx >= 0 && getVal(activeIndices.reasonIdx)) target.dropoutReason = getVal(activeIndices.reasonIdx);
         if (activeIndices.counselorNameIdx >= 0 && getVal(activeIndices.counselorNameIdx)) target.counsellorName = getVal(activeIndices.counselorNameIdx);

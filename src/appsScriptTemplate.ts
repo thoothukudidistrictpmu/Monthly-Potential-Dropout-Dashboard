@@ -69,14 +69,14 @@ var ALLOWED_DEPT_TABS = {
 };
 
 var DEPT_TAB_SPECS = {
-  'Health Dept': ['Re-admitted', 'Problem Identification', 'Present health situation', 'Fit for school', 'Transfer to other dept', 'Counselling needed', 'Action taken / Remarks'],
-  'Fisheries Dept': ['Readmitted', 'Involved in fishing', 'Where employed', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept'],
-  'Labour Dept': ['Readmitted', 'Involved in labour or employment', 'Where employed', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept'],
-  'Social Welfare Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Transfer to other dept', 'Counselling needed'],
+  'Health Dept': ['Re-admitted', 'Health issue/ Diagnosis', 'Present Health', 'Fit for school', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed', 'Action taken / Remarks'],
+  'Fisheries Dept': ['Readmitted', 'Involved in fishing', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
+  'Labour Dept': ['Readmitted', 'Involved in labour or employment', 'Where employed', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
+  'Social Welfare Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed'],
   'DCPO': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks'],
-  'Revenue Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Counsellor'],
+  'Revenue Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Counselling'],
   'DDRO': ['Re-admitted', 'Dropout Reason', 'Type of Counselling', 'Action taken / Remarks', 'Counselling needed'],
-  'DSE': ['Re-admitted', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept'],
+  'DSE': ['Re-admitted', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'ICTC Counsellors': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks'],
   'PAD': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks']
 };
@@ -85,6 +85,7 @@ var LEGACY_FIELD_TO_HEADER = {
   status: 'Re-admitted',
   dropoutReason: 'Dropout Reason',
   transferRequestDept: 'Transfer to other dept',
+  transferReason: 'Reason for Transfer',
   counsellingRequired: 'Counselling needed',
   counsellorName: 'Counsellor Name',
   counsellingDate: 'Date of Counselling',
@@ -345,16 +346,31 @@ function applyDepartmentTabUpdate(ss, item) {
   }
 
   var headerValues = targetSec.headers;
+  var targetHeaderLower = targetHeader.toLowerCase();
   var targetColIdx = findExactColumnIndex(headerValues, [targetHeader], -1);
-  if (targetColIdx === -1 && targetHeader.toLowerCase() === 'counselling needed') {
-    var legacyCounselCol = findExactColumnIndex(headerValues, ['Counselling', 'Counselling Required'], -1);
-    if (legacyCounselCol !== -1) {
-      targetColIdx = legacyCounselCol;
-      deptSheet.getRange(targetSec.headerRow, targetColIdx).setValue(targetHeader).setFontWeight('bold');
-      headerValues[targetColIdx - 1] = targetHeader;
+  if (targetColIdx === -1) {
+    var legacyAliases = null;
+    if (targetHeaderLower === 'counselling needed') {
+      legacyAliases = ['Counselling', 'Counselling Required'];
+    } else if (targetHeaderLower === 'counselling') {
+      legacyAliases = ['Counsellor'];
+    } else if (targetHeaderLower === 'health issue/ diagnosis') {
+      legacyAliases = ['Problem Identification', 'Health issue / Diagnosis'];
+    } else if (targetHeaderLower === 'present health') {
+      legacyAliases = ['Present health situation'];
+    }
+    if (legacyAliases) {
+      var legacyCol = findExactColumnIndex(headerValues, legacyAliases, -1);
+      if (legacyCol !== -1) {
+        targetColIdx = legacyCol;
+        var upgradedHeaderCell = deptSheet.getRange(targetSec.headerRow, targetColIdx);
+        upgradedHeaderCell.setValue(targetHeader).setFontWeight('bold');
+        applyWrapText(upgradedHeaderCell);
+        headerValues[targetColIdx - 1] = targetHeader;
+      }
     }
   }
-  if (targetColIdx === -1) {
+  if (targetColIdx === -1 && targetHeaderLower !== 'counselling' && targetHeaderLower !== 'counselling needed') {
     targetColIdx = findColumnIndex(headerValues, [targetHeader], -1);
   }
   if (targetColIdx === -1) {

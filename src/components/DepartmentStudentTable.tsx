@@ -71,6 +71,10 @@ const HEADER_THEME: Record<string, { th: string; td: string }> = {
     th: 'bg-teal-900 border-teal-800',
     td: 'bg-teal-50/40 border-teal-200',
   },
+  transferReason: {
+    th: 'bg-teal-950 border-teal-800',
+    td: 'bg-teal-50/30 border-teal-200',
+  },
   counsellingYN: {
     th: 'bg-rose-900 border-rose-800',
     td: 'bg-rose-50/40 border-rose-200',
@@ -109,6 +113,8 @@ function getFieldValue(student: StudentRecord, fieldKey: string): string {
       const rawT = (student.transferRequestDept || '').trim();
       return /district child protection/i.test(rawT) ? 'DCPO' : rawT;
     }
+    case 'transferReason':
+      return student.transferReason || '';
     case 'counsellingYN':
       return normalizeYNValue(
         student.counsellingYN !== undefined

@@ -236,6 +236,7 @@ export default function App() {
   const [editedBrteRemarks, setEditedBrteRemarks] = useState<Record<string, string>>({});
   const [editedDeptRemarks, setEditedDeptRemarks] = useState<Record<string, string>>({});
   const [editedTransferDepts, setEditedTransferDepts] = useState<Record<string, string>>({});
+  const [editedTransferReasons, setEditedTransferReasons] = useState<Record<string, string>>({});
   const [editedCounsellingBy, setEditedCounsellingBy] = useState<Record<string, string>>({});
   const [editedCounsellorName, setEditedCounsellorName] = useState<Record<string, string>>({});
   const [editedCounsellingDate, setEditedCounsellingDate] = useState<Record<string, string>>({});
@@ -383,6 +384,11 @@ export default function App() {
       const savedTransfers = localStorage.getItem(transferKey);
       if (savedTransfers) setEditedTransferDepts(JSON.parse(savedTransfers));
       else setEditedTransferDepts({});
+
+      const transferReasonKey = `thoothukudi_transfer_reasons_${selectedMonth}`;
+      const savedTransferReasons = localStorage.getItem(transferReasonKey);
+      if (savedTransferReasons) setEditedTransferReasons(JSON.parse(savedTransferReasons));
+      else setEditedTransferReasons({});
 
       const counselByKey = `thoothukudi_counsel_by_${selectedMonth}`;
       const savedCounselBy = localStorage.getItem(counselByKey);
@@ -843,6 +849,19 @@ export default function App() {
     syncFieldToSheet(studentKey, 'transferRequestDept', newDept, 'Transfer Request', 0);
   };
 
+  // Handle reason for transfer between departments
+  const handleTransferReasonChange = (studentKey: string, newReason: string) => {
+    const updated = { ...editedTransferReasons, [studentKey]: newReason };
+    setEditedTransferReasons(updated);
+    try {
+      const storageKey = `thoothukudi_transfer_reasons_${selectedMonth}`;
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+    } catch (e) {
+      console.warn('Could not save transfer reason to localStorage', e);
+    }
+    syncFieldToSheet(studentKey, 'transferReason', newReason, 'Reason for Transfer', 600);
+  };
+
   // Handle updating counsellor assigned (Column S)
   const handleCounsellingByChange = (studentKey: string, newCounsellor: string) => {
     const updated = { ...editedCounsellingBy, [studentKey]: newCounsellor };
@@ -973,6 +992,14 @@ export default function App() {
         } catch {}
         return next;
       });
+    } else if (fieldDef.key === 'transferReason') {
+      setEditedTransferReasons((prev) => {
+        const next = { ...prev, [studentKey]: value };
+        try {
+          localStorage.setItem(`thoothukudi_transfer_reasons_${selectedMonth}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
     } else if (fieldDef.key === 'counsellorName') {
       setEditedCounsellorName((prev) => {
         const next = { ...prev, [studentKey]: value };
@@ -1087,6 +1114,12 @@ export default function App() {
           : editedTransferDepts[key] !== undefined
           ? editedTransferDepts[key]
           : (st.transferRequestDept || '');
+      const customTransferReason =
+        deptCustom.transferReason !== undefined
+          ? deptCustom.transferReason
+          : editedTransferReasons[key] !== undefined
+          ? editedTransferReasons[key]
+          : (st.transferReason || '');
       const customCounsellingBy = editedCounsellingBy[key] !== undefined ? editedCounsellingBy[key] : (st.counsellingBy || '');
       const customCounsellorName =
         deptCustom.counsellorName !== undefined
@@ -1142,6 +1175,7 @@ export default function App() {
         status: customStatus,
         dropoutReason: customDropoutReason,
         transferRequestDept: customTransferDept,
+        transferReason: customTransferReason,
         counsellingRequired: customCounselling,
         isCounsellingNeeded,
         counsellingBy: customCounsellingBy,
@@ -3403,6 +3437,9 @@ export default function App() {
                             <th className="py-3 px-3.5 min-w-44 bg-teal-900 text-white font-black border-l border-r border-teal-800 whitespace-normal break-words leading-snug">
                               Transfer Request
                             </th>
+                            <th className="py-3 px-3.5 min-w-48 bg-teal-950 text-white font-black border-l border-r border-teal-800 whitespace-normal break-words leading-snug">
+                              Reason for Transfer
+                            </th>
                             <th className="py-3 px-3.5 min-w-48 bg-sky-900 text-white font-black border-l border-r border-sky-800 whitespace-normal break-words leading-snug">
                               Dropout Reason
                             </th>
@@ -3526,6 +3563,19 @@ export default function App() {
                                 </select>
                               </td>
 
+                              {/* Editable Reason for Transfer - Wrap Text */}
+                              <td className="py-2 px-3 bg-teal-50/30 border-l border-r border-teal-200 whitespace-normal break-words align-top">
+                                <textarea
+                                  rows={2}
+                                  value={st.transferReason || ''}
+                                  placeholder="Reason for transfer..."
+                                  onChange={(e) => handleTransferReasonChange(key, e.target.value)}
+                                  onBlur={() => void flushPendingSyncs(false)}
+                                  className="w-full min-w-[180px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                  title="Reason for Transfer — Wrap Text"
+                                />
+                              </td>
+
                               {/* Editable Dropout Reason - Wrap Text */}
                               <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200 whitespace-normal break-words align-top">
                                 <textarea
@@ -3588,7 +3638,7 @@ export default function App() {
                         })}
                         {filteredCounselling.length === 0 && (
                           <tr>
-                            <td colSpan={22} className="py-12 text-center text-slate-500 font-bold">
+                            <td colSpan={23} className="py-12 text-center text-slate-500 font-bold">
                               No counselling cases match the selected filters.
                             </td>
                           </tr>
@@ -3865,6 +3915,7 @@ export default function App() {
                               <th className="py-2.5 px-3">Block</th>
                               <th className="py-2.5 px-3">School</th>
                               <th className="py-2.5 px-3">Dropout Reason</th>
+                              <th className="py-2.5 px-3">Reason for Transfer</th>
                               <th className="py-2.5 px-3">Present Status</th>
                             </tr>
                           </thead>
@@ -3883,6 +3934,7 @@ export default function App() {
                                 <td className="py-2 px-3">{st.block}</td>
                                 <td className="py-2 px-3 max-w-xs truncate">{st.school}</td>
                                 <td className="py-2 px-3 max-w-xs truncate">{st.dropoutReason || '-'}</td>
+                                <td className="py-2 px-3 max-w-xs whitespace-normal break-words">{st.transferReason || '-'}</td>
                                 <td className="py-2 px-3 font-bold">{st.status}</td>
                               </tr>
                             ))}
@@ -4298,6 +4350,7 @@ export default function App() {
                               <th className="py-2.5 px-3">Block</th>
                               <th className="py-2.5 px-3">School</th>
                               <th className="py-2.5 px-3">Dropout Reason</th>
+                              <th className="py-2.5 px-3">Reason for Transfer</th>
                               <th className="py-2.5 px-3">Present Status</th>
                             </tr>
                           </thead>
@@ -4316,6 +4369,7 @@ export default function App() {
                                 <td className="py-2 px-3">{st.block}</td>
                                 <td className="py-2 px-3 max-w-xs truncate">{st.school}</td>
                                 <td className="py-2 px-3 max-w-xs truncate">{st.dropoutReason || '-'}</td>
+                                <td className="py-2 px-3 max-w-xs whitespace-normal break-words">{st.transferReason || '-'}</td>
                                 <td className="py-2 px-3 font-bold">{st.status}</td>
                               </tr>
                             ))}
