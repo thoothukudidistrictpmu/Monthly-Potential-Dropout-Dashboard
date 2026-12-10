@@ -58,7 +58,7 @@ async function getOrFetchCredentials() {
   }
 }
 
-async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
+async function fetchSpreadsheetData(month = 'Nov 2026', forceRefresh = false) {
   // Normalize month name
   let normalizedMonth = month;
   if (/sep/i.test(month)) normalizedMonth = 'Sep 2026';
@@ -139,7 +139,7 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
 app.get('/api/data', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
-    const month = (req.query.month as string) || 'Sep 2026';
+    const month = (req.query.month as string) || 'Nov 2026';
     const forceRefresh = req.query.refresh === 'true';
     const result = await fetchSpreadsheetData(month, forceRefresh);
     res.json(result);
@@ -151,7 +151,7 @@ app.get('/api/data', async (req, res) => {
 app.post('/api/refresh', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
-    const month = (req.query.month as string) || 'Sep 2026';
+    const month = (req.query.month as string) || 'Nov 2026';
     const result = await fetchSpreadsheetData(month, true);
     res.json(result);
   } catch (e: any) {

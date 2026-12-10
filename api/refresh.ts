@@ -25,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const month = (req.query.month as string) || 'Sep 2026';
+  const month = (req.query.month as string) || 'Nov 2026';
   let normalizedMonth = month;
   if (/sep/i.test(month)) normalizedMonth = 'Sep 2026';
   else if (/oct/i.test(month)) normalizedMonth = 'Oct 2026';
@@ -38,7 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       fetchLiveCredentials().catch(() => DEFAULT_DEPARTMENT_CREDENTIALS)
     ]);
 
-    const targetGid = tabs[normalizedMonth] || tabs[month] || MONTH_TABS[normalizedMonth] || '419562693';
+    const targetGid = tabs[normalizedMonth] || tabs[month] || MONTH_TABS[normalizedMonth] || '1041272865';
 
     const ts = Date.now();
     let sheetRes = await fetch(

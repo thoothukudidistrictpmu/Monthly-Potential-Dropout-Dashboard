@@ -204,7 +204,7 @@ const PRESENT_STATUS_OPTIONS = [
 export default function App() {
   const [selectedSlicer, setSelectedSlicer] = useState<SlicerType>('Overview');
   const [mobileSlicersOpen, setMobileSlicersOpen] = useState<boolean>(false);
-  const [selectedMonth, setSelectedMonth] = useState<string>('Oct 2026');
+  const [selectedMonth, setSelectedMonth] = useState<string>('Nov 2026');
   const [deptSearch, setDeptSearch] = useState<string>('');
   const [divisionFilter, setDivisionFilter] = useState<string>('All');
   const [divisionSearch, setDivisionSearch] = useState<string>('');
@@ -461,7 +461,7 @@ export default function App() {
         else if (/oct/i.test(monthToFetch)) normalizedMonth = 'Oct 2026';
         else if (/nov/i.test(monthToFetch)) normalizedMonth = 'Nov 2026';
 
-        const targetGid = liveTabs[normalizedMonth] || liveTabs[monthToFetch] || MONTH_TABS[normalizedMonth] || MONTH_TABS[monthToFetch] || '419562693';
+        const targetGid = liveTabs[normalizedMonth] || liveTabs[monthToFetch] || MONTH_TABS[normalizedMonth] || MONTH_TABS[monthToFetch] || '1041272865';
         const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`;
         const sheetRes = await fetch(directUrl, { cache: 'no-store' });
         if (!sheetRes.ok) {
