@@ -66,7 +66,7 @@ export function CounsellorSlicerView({
     const transferredHere =
       Boolean(s.transferRequestDept) &&
       doesTransferMatchSlicer(s.transferRequestDept, agencyName);
-    return by.includes(keyword) || transferredHere;
+    return s.lineDept === agencyName || by.includes(keyword) || transferredHere;
   });
 
   const allCounsellingCases = allStudents.filter((s) => s.isCounsellingNeeded || /^y/i.test(s.counsellingYN || ''));

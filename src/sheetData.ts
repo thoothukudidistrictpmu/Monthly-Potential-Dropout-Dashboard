@@ -392,7 +392,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
 
     const lineDepartmentData = [
       'Health Department', 'Labour Department', 'DCPO', 'Social Welfare',
-      'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE'
+      'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE', 'ICTC Counsellors'
     ].map(name => ({ name, count: 0, fullName: name }));
 
     const classData = Array.from({ length: 12 }, (_, idx) => ({
@@ -583,7 +583,8 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     'Fisheries Department',
     'Revenue Department',
     'DDRO',
-    'DSE'
+    'DSE',
+    'ICTC Counsellors'
   ];
 
   let totalRepeaters = 0;
@@ -713,6 +714,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       else if (clean.includes('revenue') || clean.includes('taluk')) assignedDept = 'Revenue Department';
       else if (clean.includes('ddro') || clean.includes('differently') || clean.includes('disabled') || clean.includes('cwsn')) assignedDept = 'DDRO';
       else if (clean.includes('dse') || clean.includes('school education') || clean.includes('education dept')) assignedDept = 'DSE';
+      else if (clean.includes('ictc')) assignedDept = 'ICTC Counsellors';
       else {
         for (const deptKey of deptList) {
           const keyLower = deptKey.toLowerCase();
@@ -852,6 +854,13 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     }
   });
 
+  const ictcCount = students.filter(
+    s =>
+      s.lineDept === 'ICTC Counsellors' ||
+      (s.counsellingBy || '').toLowerCase().includes('ictc') ||
+      /ictc/i.test(s.transferRequestDept || '')
+  ).length;
+
   const lineDepartmentData = [
     { name: 'DCPO', count: deptCounts['DCPO'], fullName: 'District Child Protection Unit (DCPO)' },
     { name: 'Revenue', count: deptCounts['Revenue Department'], fullName: 'Revenue Department' },
@@ -861,6 +870,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     { name: 'Social Welfare', count: deptCounts['Social Welfare'], fullName: 'Social Welfare Department' },
     { name: 'DDRO', count: deptCounts['DDRO'], fullName: 'District Differently Abled Welfare Office' },
     { name: 'DSE', count: deptCounts['DSE'], fullName: 'Directorate of School Education' },
+    { name: 'ICTC', count: ictcCount, fullName: 'ICTC Counsellors' },
   ];
 
   // Convert class counts to array for bar chart (ordered Std 1 to 12) with Boys and Girls differentiation
@@ -905,7 +915,15 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
 
   // Build All Line Departments Abstract
   const allLineDepartmentsAbstract: DepartmentAbstract[] = deptList.map(deptName => {
-    const deptStudents = students.filter(s => s.lineDept === deptName);
+    const deptStudents =
+      deptName === 'ICTC Counsellors'
+        ? students.filter(
+            s =>
+              s.lineDept === 'ICTC Counsellors' ||
+              (s.counsellingBy || '').toLowerCase().includes('ictc') ||
+              /ictc/i.test(s.transferRequestDept || '')
+          )
+        : students.filter(s => s.lineDept === deptName);
     return {
       id: deptName.toLowerCase().replace(/\s+/g, '-'),
       name: deptName,
@@ -1176,6 +1194,39 @@ export async function fetchAndMergeDepartmentTabs(
           target.remarks = getVal(activeIndices.remarksIdx);
         }
       }
+    }
+    // Recompute ICTC Counsellors count in lineDepartmentData & allLineDepartmentsAbstract after merging department/counsellor tabs
+    const mergedIctcStudents = payload.students.filter(
+      s =>
+        s.lineDept === 'ICTC Counsellors' ||
+        (s.counsellingBy || '').toLowerCase().includes('ictc') ||
+        /ictc/i.test(s.transferRequestDept || '')
+    );
+    if (Array.isArray(payload.lineDepartmentData)) {
+      payload.lineDepartmentData = payload.lineDepartmentData.map(item =>
+        item.fullName === 'ICTC Counsellors' || item.name === 'ICTC'
+          ? { ...item, count: mergedIctcStudents.length }
+          : item
+      );
+      if (payload.charts) {
+        payload.charts.lineDepartment = payload.lineDepartmentData;
+      }
+    }
+    if (Array.isArray(payload.allLineDepartmentsAbstract)) {
+      payload.allLineDepartmentsAbstract = payload.allLineDepartmentsAbstract.map(abs =>
+        abs.name === 'ICTC Counsellors'
+          ? {
+              ...abs,
+              potentialDropout: mergedIctcStudents.length,
+              repeaters: mergedIctcStudents.filter(s => s.isRepeater).length,
+              reEnrolled: mergedIctcStudents.filter(s => s.isReEnrolled).length,
+              counsellingNeeded: mergedIctcStudents.filter(s => s.isCounsellingNeeded).length,
+              statusNotUpdated: mergedIctcStudents.filter(s => s.isStatusNotUpdated).length,
+              migrated: mergedIctcStudents.filter(s => s.isMigrated).length,
+              students: mergedIctcStudents,
+            }
+          : abs
+      );
     }
   } catch (err) {
     console.warn('Could not merge department tabs:', err);

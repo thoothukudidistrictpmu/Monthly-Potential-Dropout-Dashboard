@@ -660,17 +660,24 @@ export function exportOverviewToExcel(
   // 7. Line Department Count
   const standardDeptNames = [
     'Health Department', 'Labour Department', 'DCPO', 'Social Welfare',
-    'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE'
+    'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE', 'ICTC Counsellors'
   ];
-  const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => ({
-    name: d,
-    potentialDropout: allStudents.filter(s => s.lineDept === d).length,
-    repeaters: allStudents.filter(s => s.lineDept === d && s.isRepeater).length,
-    reEnrolled: allStudents.filter(s => s.lineDept === d && s.isReEnrolled).length,
-    counsellingNeeded: allStudents.filter(s => s.lineDept === d && s.isCounsellingNeeded).length,
-    migrated: allStudents.filter(s => s.lineDept === d && s.isMigrated).length,
-    statusNotUpdated: allStudents.filter(s => s.lineDept === d && s.isStatusNotUpdated).length,
-  }));
+  const getDeptStudentsFallback = (d: string) =>
+    d === 'ICTC Counsellors'
+      ? allStudents.filter(s => s.lineDept === d || (s.counsellingBy || '').toLowerCase().includes('ictc') || /ictc/i.test(s.transferRequestDept || ''))
+      : allStudents.filter(s => s.lineDept === d);
+  const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => {
+    const ds = getDeptStudentsFallback(d);
+    return {
+      name: d,
+      potentialDropout: ds.length,
+      repeaters: ds.filter(s => s.isRepeater).length,
+      reEnrolled: ds.filter(s => s.isReEnrolled).length,
+      counsellingNeeded: ds.filter(s => s.isCounsellingNeeded).length,
+      migrated: ds.filter(s => s.isMigrated).length,
+      statusNotUpdated: ds.filter(s => s.isStatusNotUpdated).length,
+    };
+  });
 
   const deptRows = deptList.map(d => ({
     'Line Department': d.name,
@@ -892,17 +899,24 @@ export function exportOverviewToWord(
   // Department data preparation
   const standardDeptNames = [
     'Health Department', 'Labour Department', 'DCPO', 'Social Welfare',
-    'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE'
+    'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE', 'ICTC Counsellors'
   ];
-  const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => ({
-    name: d,
-    potentialDropout: allStudents.filter(s => s.lineDept === d).length,
-    repeaters: allStudents.filter(s => s.lineDept === d && s.isRepeater).length,
-    reEnrolled: allStudents.filter(s => s.lineDept === d && s.isReEnrolled).length,
-    counsellingNeeded: allStudents.filter(s => s.lineDept === d && s.isCounsellingNeeded).length,
-    migrated: allStudents.filter(s => s.lineDept === d && s.isMigrated).length,
-    statusNotUpdated: allStudents.filter(s => s.lineDept === d && s.isStatusNotUpdated).length,
-  }));
+  const getDeptStudentsWordFallback = (d: string) =>
+    d === 'ICTC Counsellors'
+      ? allStudents.filter(s => s.lineDept === d || (s.counsellingBy || '').toLowerCase().includes('ictc') || /ictc/i.test(s.transferRequestDept || ''))
+      : allStudents.filter(s => s.lineDept === d);
+  const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => {
+    const ds = getDeptStudentsWordFallback(d);
+    return {
+      name: d,
+      potentialDropout: ds.length,
+      repeaters: ds.filter(s => s.isRepeater).length,
+      reEnrolled: ds.filter(s => s.isReEnrolled).length,
+      counsellingNeeded: ds.filter(s => s.isCounsellingNeeded).length,
+      migrated: ds.filter(s => s.isMigrated).length,
+      statusNotUpdated: ds.filter(s => s.isStatusNotUpdated).length,
+    };
+  });
 
   const deptRowsHtml = deptList.map(d => {
     const pct = allStudents.length > 0 ? ((d.potentialDropout / allStudents.length) * 100).toFixed(1) + '%' : '0%';

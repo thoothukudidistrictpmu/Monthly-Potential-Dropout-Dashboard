@@ -112,7 +112,8 @@ const DEPT_BAR_COLORS = [
   '#0d9488', // Fisheries (Ocean Teal)
   '#2563eb', // Revenue (Royal Blue)
   '#059669', // Differently Abled (Emerald Green)
-  '#4f46e5', // Police / SJPU (Deep Indigo)
+  '#4f46e5', // DSE (Deep Indigo)
+  '#10b981', // ICTC Counsellors (Teal Emerald)
 ];
 
 // Distinct gradient alert palette for Top 10 Schools with Highest Dropouts bar chart
@@ -1053,8 +1054,19 @@ export default function App() {
     'DSE'
   ];
 
-  const computedDepartments: DepartmentAbstract[] = deptList.map(deptName => {
-    const deptStudents = allStudents.filter(s => s.lineDept === deptName);
+  const lineOverviewDeptList = [...deptList, 'ICTC Counsellors'];
+
+  const computedDepartments: DepartmentAbstract[] = lineOverviewDeptList.map(deptName => {
+    const deptStudents =
+      deptName === 'ICTC Counsellors'
+        ? allStudents.filter(s => {
+            const by = (s.counsellingBy || '').toLowerCase().trim();
+            const transferredHere =
+              Boolean(s.transferRequestDept) &&
+              doesTransferMatchSlicer(s.transferRequestDept, 'ICTC Counsellors');
+            return s.lineDept === 'ICTC Counsellors' || by.includes('ictc') || transferredHere;
+          })
+        : allStudents.filter(s => s.lineDept === deptName);
     return {
       id: deptName.toLowerCase().replace(/\s+/g, '-'),
       name: deptName,
@@ -1918,7 +1930,7 @@ export default function App() {
                       </h3>
                     </div>
                     <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-full bg-white/20 text-white border border-white/30">
-                      8 Line Departments
+                      {charts.lineDepartment.length || 9} Line Departments
                     </span>
                   </div>
                   <div className="p-5">
@@ -2524,7 +2536,7 @@ export default function App() {
                       {computedDepartments.reduce((acc, d) => acc + d.repeaters, 0)}
                     </span>
                     <span className="text-[11px] font-bold text-emerald-800 mt-1 block">
-                      Re-Enrolled: {allStudents.filter(s => s.lineDept && s.lineDept !== 'Unassigned' && s.lineDept !== '-' && s.isRepeater && s.isReEnrolled).length}
+                      Re-Enrolled: {computedDepartments.reduce((acc, d) => acc + d.students.filter(s => s.isRepeater && s.isReEnrolled).length, 0)}
                     </span>
                   </div>
                 </div>
