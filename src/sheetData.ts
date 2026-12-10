@@ -548,15 +548,15 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const repeaterIdx = getColIdx(['repeater or not', 'repeater status', 'repeater'], ['repeater'], 14);
   const lineDeptIdx = getColIdx(['line department', 'line dept'], ['department', 'dept'], 17);
   const dropoutReasonIdx = getColIdx(['dropout reason', 'reason for dropout'], ['dropout reason', 'reason'], 15);
-  const transferDeptIdx = getColIdx(['request to transfer department', 'transfer to other dept', 'request to transfer', 'transfer department', 'transfer to department', 'transfer dept', 'request to change cases'], ['transfer'], 18);
+  const transferDeptIdx = getColIdx(['request to transfer department', 'transfer to other dept', 'request to transfer', 'transfer department', 'transfer to department', 'transfer dept', 'request to change cases'], ['transfer'], -1);
   const transferReasonIdx = getColIdx(['reason for transfer', 'transfer reason'], ['reason for transfer'], -1);
   const counsellingIdx = getColIdx(['counselling required', 'counsellingrequired', 'counselling needed', 'counselling\nrequired', 'counselling', 'counsellor'], ['counselling required', 'counsellingrequired'], 16);
   const counsellingByIdx = getColIdx(['counselling by', 'counselled by'], ['counselling by'], -1);
   const counsellorNameIdx = getColIdx(['counsellor name', 'counselor name'], ['counsellor name', 'counselor name'], -1);
   const counsellingDateIdx = getColIdx(['date of counselling', 'counselling given date', 'counselling date', 'counseling date', 'date of counseling'], ['date of counselling', 'counselling given date', 'counselling date'], -1);
-  const statusIdx = getColIdx(['present status', 'status', 'current status'], ['present status', 'status'], 19);
-  const brteRemarksIdx = getColIdx(['brte / hm remarks ( case study)', 'brte / hm remarks (case study)', 'brte / hm remarks', 'brte remarks', 'case study', 'hm remarks'], ['brte', 'case study'], 20);
-  const deptRemarksIdx = getColIdx(['action taken / remarks', 'department / counsellors remarks', 'department remarks', 'counsellors remarks', 'counsellor remarks'], ['action taken', 'department / counsellors', 'counsellor remarks', 'counsellors remarks'], 21);
+  const statusIdx = getColIdx(['present status', 'status', 'current status'], ['present status', 'status'], -1);
+  const brteRemarksIdx = getColIdx(['brte / hm remarks ( case study)', 'brte / hm remarks (case study)', 'brte / hm remarks', 'brte remarks', 'case study', 'hm remarks'], ['brte', 'case study'], -1);
+  const deptRemarksIdx = getColIdx(['action taken / remarks', 'department / counsellors remarks', 'department remarks', 'counsellors remarks', 'counsellor remarks'], ['action taken', 'department / counsellors', 'counsellor remarks', 'counsellors remarks'], -1);
   const reAdmittedIdx = getColIdx(['re-admitted', 'readmitted', 're admitted'], ['re-admitted', 'readmitted'], -1);
   const problemIdentIdx = getColIdx(['health issue/ diagnosis', 'health issue / diagnosis', 'health issue', 'problem identification'], ['health issue', 'diagnosis', 'problem identification'], -1);
   const presentHealthIdx = getColIdx(['present health', 'present health situation'], ['present health'], -1);
@@ -786,7 +786,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
         ? 'No'
         : '';
 
-    const rawTransfer = (r[transferDeptIdx] || '').trim();
+    const rawTransfer = transferDeptIdx >= 0 ? (r[transferDeptIdx] || '').trim() : '';
     const normalizedTransfer = /district child protection/i.test(rawTransfer) ? 'DCPO' : rawTransfer;
     const toYesNo = (rawVal: string) => {
       const c = rawVal.trim().toLowerCase();

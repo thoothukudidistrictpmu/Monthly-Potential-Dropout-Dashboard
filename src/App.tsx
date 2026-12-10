@@ -740,8 +740,11 @@ export default function App() {
 
     const matchedFieldDef =
       schema.fields.find((f) => f.key === mappedKey) ||
-      schema.fields.find((f) => f.key === 'actionTakenRemarks') ||
-      schema.fields[0];
+      (mappedKey === 'transferRequestDept'
+        ? { key: 'transferRequestDept', sheetHeader: 'Transfer to other dept' }
+        : mappedKey === 'transferReason'
+        ? { key: 'transferReason', sheetHeader: 'Reason for Transfer' }
+        : schema.fields.find((f) => f.key === 'actionTakenRemarks') || schema.fields[0]);
 
     const timerKey = `${selectedMonth}:${studentKey}:${schema.sheetTabName}:${matchedFieldDef.key}`;
     if (syncTimersRef.current[timerKey]) {
@@ -3500,139 +3503,139 @@ export default function App() {
                                 </span>
                               </td>
 
-                              {/* Editable Counselling By (Column T) Dropdown */}
-                              <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200 whitespace-normal break-words align-top">
-                                <select
-                                  value={st.counsellingBy || ''}
-                                  onChange={(e) => handleCounsellingByChange(key, e.target.value)}
-                                  className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer whitespace-normal"
-                                  title="Counselling By (Sourced from Tracker Sheet Column T)"
-                                >
-                                  <option value="">Not Assigned</option>
-                                  {dynamicCounsellingByOptions.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {opt}
-                                    </option>
-                                  ))}
-                                  {st.counsellingBy && !dynamicCounsellingByOptions.includes(st.counsellingBy) && (
-                                    <option value={st.counsellingBy}>{st.counsellingBy}</option>
-                                  )}
-                                </select>
-                              </td>
-
-                              {/* Editable Counsellor Name (Column U) - Wrap Text */}
-                              <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.counsellorName || ''}
-                                  placeholder="Counsellor name..."
-                                  onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[160px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="Counsellor Name — Wrap Text"
-                                />
-                              </td>
-
-                              {/* Editable Counselling Date (Column V) - Wrap Text */}
-                              <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.counsellingDate || ''}
-                                  placeholder="Date..."
-                                  onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[130px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="Counselling Given Date — Wrap Text"
-                                />
-                              </td>
-
-                              {/* Editable Transfer Request Department (Column R) */}
-                              <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200 whitespace-normal break-words align-top">
-                                <select
-                                  value={/district child protection/i.test(st.transferRequestDept || '') ? 'DCPO' : (st.transferRequestDept || '')}
-                                  onChange={(e) => handleTransferDeptChange(key, e.target.value)}
-                                  className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer whitespace-normal"
-                                  title="Request to Transfer Case to another Department"
-                                >
-                                  <option value="">No Transfer</option>
-                                  {TRANSFER_DEPT_OPTIONS
-                                    .filter((d) => !doesTransferMatchSlicer(d, st.lineDept || ''))
-                                    .map(d => (
-                                      <option key={d} value={d}>Transfer to {d}</option>
+                                {/* Editable Counselling By Dropdown */}
+                                <td className="py-2 px-3 bg-blue-50/50 border-l border-r border-blue-200 whitespace-normal break-words align-top">
+                                  <select
+                                    value={st.counsellingBy || ''}
+                                    onChange={(e) => handleCounsellingByChange(key, e.target.value)}
+                                    className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-blue-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer whitespace-normal"
+                                    title="Counselling By"
+                                  >
+                                    <option value="">Not Assigned</option>
+                                    {dynamicCounsellingByOptions.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
                                     ))}
-                                </select>
-                              </td>
+                                    {st.counsellingBy && !dynamicCounsellingByOptions.includes(st.counsellingBy) && (
+                                      <option value={st.counsellingBy}>{st.counsellingBy}</option>
+                                    )}
+                                  </select>
+                                </td>
 
-                              {/* Editable Reason for Transfer - Wrap Text */}
-                              <td className="py-2 px-3 bg-teal-50/30 border-l border-r border-teal-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.transferReason || ''}
-                                  placeholder="Reason for transfer..."
-                                  onChange={(e) => handleTransferReasonChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[180px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="Reason for Transfer — Wrap Text"
-                                />
-                              </td>
+                                {/* Editable Counsellor Name - Wrap Text */}
+                                <td className="py-2 px-3 bg-indigo-50/50 border-l border-r border-indigo-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.counsellorName || ''}
+                                    placeholder="Counsellor name..."
+                                    onChange={(e) => handleCounsellorNameChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[160px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-indigo-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="Counsellor Name — Wrap Text"
+                                  />
+                                </td>
 
-                              {/* Editable Dropout Reason - Wrap Text */}
-                              <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.dropoutReason || ''}
-                                  placeholder="Dropout reason..."
-                                  onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[180px] max-w-sm text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="Dropout Reason — Wrap Text"
-                                />
-                              </td>
+                                {/* Editable Counselling Date - Wrap Text */}
+                                <td className="py-2 px-3 bg-violet-50/50 border-l border-r border-violet-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.counsellingDate || ''}
+                                    placeholder="Date..."
+                                    onChange={(e) => handleCounsellingDateChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[130px] max-w-xs text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-violet-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="Counselling Given Date — Wrap Text"
+                                  />
+                                </td>
 
-                              {/* Editable Present Status */}
-                              <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
-                                <select
-                                  value={st.status || ''}
-                                  onChange={(e) => handleStatusChange(key, e.target.value)}
-                                  className="w-full min-w-[150px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer whitespace-normal"
-                                  title="Present Status (Column W in Google Sheet)"
-                                >
-                                  {PRESENT_STATUS_OPTIONS.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {opt}
-                                    </option>
-                                  ))}
-                                  {!PRESENT_STATUS_OPTIONS.includes(st.status) && (
-                                    <option value={st.status}>{st.status}</option>
-                                  )}
-                                </select>
-                              </td>
+                                {/* Editable Transfer Request Department (synced to Department Sheet) */}
+                                <td className="py-2 px-3 bg-teal-50/50 border-l border-r border-teal-200 whitespace-normal break-words align-top">
+                                  <select
+                                    value={/district child protection/i.test(st.transferRequestDept || '') ? 'DCPO' : (st.transferRequestDept || '')}
+                                    onChange={(e) => handleTransferDeptChange(key, e.target.value)}
+                                    className="w-full min-w-[170px] text-xs font-bold py-1.5 px-2 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs cursor-pointer whitespace-normal"
+                                    title="Transfer to other dept"
+                                  >
+                                    <option value="">No Transfer</option>
+                                    {TRANSFER_DEPT_OPTIONS
+                                      .filter((d) => !doesTransferMatchSlicer(d, st.lineDept || ''))
+                                      .map(d => (
+                                        <option key={d} value={d}>Transfer to {d}</option>
+                                      ))}
+                                  </select>
+                                </td>
 
-                              {/* Editable BRTE / HM Remarks (Case Study) [Column X] - Wrap Text */}
-                              <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.brteRemarks || ''}
-                                  placeholder="BRTE / HM Case Study..."
-                                  onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="BRTE / HM Remarks Case Study (Column X in Google Sheet) — Wrap Text"
-                                />
-                              </td>
+                                {/* Editable Reason for Transfer - Wrap Text */}
+                                <td className="py-2 px-3 bg-teal-50/30 border-l border-r border-teal-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.transferReason || ''}
+                                    placeholder="Reason for transfer..."
+                                    onChange={(e) => handleTransferReasonChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[180px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="Reason for Transfer — Wrap Text"
+                                  />
+                                </td>
 
-                              {/* Editable Department / Counsellors Remarks [Column Y] - Wrap Text */}
-                              <td className="py-2 px-3 bg-emerald-50/50 border-l border-r border-emerald-200 whitespace-normal break-words align-top">
-                                <textarea
-                                  rows={2}
-                                  value={st.deptRemarks || ''}
-                                  placeholder="Dept / Counsellor Remarks..."
-                                  onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
-                                  onBlur={() => void flushPendingSyncs(false)}
-                                  className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
-                                  title="Department / Counsellors Remarks (Column Y in Google Sheet) — Wrap Text"
-                                />
-                              </td>
+                                {/* Editable Dropout Reason - Wrap Text */}
+                                <td className="py-2 px-3 bg-sky-50/40 border-l border-r border-sky-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.dropoutReason || ''}
+                                    placeholder="Dropout reason..."
+                                    onChange={(e) => handleDropoutReasonChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[180px] max-w-sm text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-sky-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="Dropout Reason — Wrap Text"
+                                  />
+                                </td>
+
+                                {/* Editable Present Status */}
+                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
+                                  <select
+                                    value={st.status || ''}
+                                    onChange={(e) => handleStatusChange(key, e.target.value)}
+                                    className="w-full min-w-[150px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs cursor-pointer whitespace-normal"
+                                    title="Present Status"
+                                  >
+                                    {PRESENT_STATUS_OPTIONS.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                    {!PRESENT_STATUS_OPTIONS.includes(st.status) && (
+                                      <option value={st.status}>{st.status}</option>
+                                    )}
+                                  </select>
+                                </td>
+
+                                {/* Editable BRTE / HM Remarks (Case Study) - Wrap Text */}
+                                <td className="py-2 px-3 bg-amber-50/50 border-l border-r border-amber-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.brteRemarks || ''}
+                                    placeholder="BRTE / HM Case Study..."
+                                    onChange={(e) => handleBrteRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="BRTE / HM Remarks Case Study — Wrap Text"
+                                  />
+                                </td>
+
+                                {/* Editable Department / Counsellors Remarks - Wrap Text */}
+                                <td className="py-2 px-3 bg-emerald-50/50 border-l border-r border-emerald-200 whitespace-normal break-words align-top">
+                                  <textarea
+                                    rows={2}
+                                    value={st.deptRemarks || ''}
+                                    placeholder="Dept / Counsellor Remarks..."
+                                    onChange={(e) => handleDeptRemarksChange(key, e.target.value)}
+                                    onBlur={() => void flushPendingSyncs(false)}
+                                    className="w-full min-w-[200px] max-w-sm text-xs font-semibold py-1.5 px-2.5 rounded-lg border-2 border-emerald-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-2xs placeholder:text-slate-400 placeholder:italic resize-y whitespace-pre-wrap break-words leading-relaxed"
+                                    title="Department / Counsellors Remarks — Wrap Text"
+                                  />
+                                </td>
                             </tr>
                           );
                         })}
@@ -3849,7 +3852,7 @@ export default function App() {
                 );
               })()}
 
-              {/* Incoming Case Transfer Requests Received Box (Column Q) */}
+              {/* Incoming Case Transfer Requests Received Box */}
               {(() => {
                 const incomingTransfers = allStudents.filter(
                   s => s.transferRequestDept &&
@@ -3873,7 +3876,7 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-black text-slate-900 uppercase tracking-wider">
-                              Case Transfer Requests (Col Q)
+                              Incoming Case Transfer Requests
                             </span>
                             <span className={`px-2.5 py-0.5 rounded-full text-xs font-black shadow-2xs ${
                               incomingTransfers.length > 0 
@@ -4308,7 +4311,7 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-black text-slate-900 uppercase tracking-wider">
-                              Case Transfer Requests (Col Q)
+                              Incoming Case Transfer Requests
                             </span>
                             <span className={`px-2.5 py-0.5 rounded-full text-xs font-black shadow-2xs ${
                               incomingTransfers.length > 0 

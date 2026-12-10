@@ -83,7 +83,7 @@ async function fetchSpreadsheetData(month = 'Sep 2026', forceRefresh = false) {
   if (!targetGid) {
     // Tab doesn't exist in sheet yet, return empty payload for that month
     const creds = await getOrFetchCredentials();
-    const emptyPayload = processSheetCSV('"S.No","Division Name","Taluk Name","Block Name","School Name","Student Name","Category","EMIS_ID","Gender","Std","Sec","Absent Days","Address ","Contact No","Repeater or Not","Dropout Reason","Counselling Required","Line Department","Request to Transfer Department","Present Status","BRTE / HM REMARKS ( CASE STUDY)","Department / Counsellors Remarks"\n', normalizedMonth);
+    const emptyPayload = processSheetCSV('"S.No","Division Name","Taluk Name","Block Name","School Name","Student Name","Category","EMIS_ID","Gender","Std","Sec","Absent Days","Address ","Contact No","Repeater or Not","Dropout Reason","Counselling Required","Line Department","Present Status","BRTE / HM REMARKS ( CASE STUDY)"\n', normalizedMonth);
     emptyPayload.availableMonths = availableMonths;
     emptyPayload.credentials = creds;
 
