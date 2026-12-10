@@ -16,7 +16,7 @@ import { doesTransferMatchSlicer, type DepartmentFieldDef } from '../departmentS
 import { DepartmentStudentTable } from './DepartmentStudentTable';
 
 interface CounsellorSlicerViewProps {
-  agencyName: 'ICTC Counsellors' | 'PAD Counsellors';
+  agencyName: 'ICTC Counsellors';
   allStudents: StudentRecord[];
   selectedMonth: string;
   deptList: string[];
@@ -55,12 +55,6 @@ export function CounsellorSlicerView({
       badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300',
       headerGradient: 'from-emerald-900 to-teal-950',
       keyword: 'ictc',
-    },
-    'PAD Counsellors': {
-      icon: UserCheck,
-      badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
-      headerGradient: 'from-amber-900 to-yellow-950',
-      keyword: 'pad',
     },
   }[agencyName];
 

@@ -403,48 +403,6 @@ export const DEPARTMENT_SCHEMAS: Record<string, DepartmentSchemaConfig> = {
       },
     ],
   },
-  'PAD Counsellors': {
-    slicerName: 'PAD Counsellors',
-    sheetTabName: 'PAD',
-    fields: [
-      {
-        key: 'reAdmitted',
-        label: 'Re-admitted',
-        sheetHeader: 'Re-admitted',
-        type: 'yn',
-        syncLegacyField: 'status',
-      },
-      {
-        key: 'dropoutReason',
-        label: 'Dropout Reason',
-        sheetHeader: 'Dropout Reason',
-        type: 'text',
-        placeholder: 'Enter dropout reason...',
-        syncLegacyField: 'dropoutReason',
-      },
-      {
-        key: 'counsellorName',
-        label: 'Counsellor Name',
-        sheetHeader: 'Counsellor Name',
-        type: 'text',
-        placeholder: 'Counsellor name...',
-      },
-      {
-        key: 'counsellingDate',
-        label: 'Date of Counselling',
-        sheetHeader: 'Date of Counselling',
-        type: 'date',
-      },
-      {
-        key: 'actionTakenRemarks',
-        label: 'Action taken / Remarks',
-        sheetHeader: 'Action taken / Remarks',
-        type: 'textarea',
-        placeholder: 'Action taken / remarks...',
-        syncLegacyField: 'deptRemarks',
-      },
-    ],
-  },
   'DDRO': {
     slicerName: 'DDRO',
     sheetTabName: 'DDRO',

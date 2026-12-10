@@ -25,7 +25,6 @@ export const DEPARTMENT_TABS: Record<string, string> = {
   'DDRO': '640272322',
   'DSE': '886749626',
   'ICTC Counsellors': '1900677371',
-  'PAD': '653439129',
 };
 
 export const AVAILABLE_MONTHS = ['Oct 2026', 'Nov 2026'];
@@ -160,15 +159,12 @@ export const DEFAULT_DEPARTMENT_CREDENTIALS: Record<string, DepartmentCredential
   'DDRO': { departmentName: 'DDRO', userId: 'ddro_dept', password: 'Ddro@123' },
   'DSE': { departmentName: 'DSE', userId: 'dse_dept', password: 'Dsep@123' },
   'ICTC Counsellors': { departmentName: 'ICTC Counsellors', userId: 'ictc_coun', password: 'ictc@123' },
-  'PAD Counsellors': { departmentName: 'PAD Counsellors', userId: 'pad_coun', password: 'pad@123' },
 };
 
 export function matchDepartmentToSlicer(rawName: string): string | null {
   const clean = rawName.toLowerCase().trim();
   if (clean.includes('ictc') && (clean.includes('counsellor') || clean.includes('counselor'))) return 'ICTC Counsellors';
-  if (clean.includes('pad') && (clean.includes('counsellor') || clean.includes('counselor'))) return 'PAD Counsellors';
   if (clean === 'ictc') return 'ICTC Counsellors';
-  if (clean === 'pad') return 'PAD Counsellors';
   if (clean.includes('health') || clean.includes('medical')) return 'Health Department';
   if (clean.includes('labour') || clean.includes('labor') || clean.includes('employ')) return 'Labour Department';
   if (clean.includes('child protection') || clean.includes('dcpo') || clean.includes('dcpu')) return 'DCPO';
@@ -1126,7 +1122,7 @@ export async function fetchAndMergeDepartmentTabs(
         if (!target) continue;
 
         if (isCounsellorTab && !target.counsellingBy) {
-          target.counsellingBy = /pad/i.test(tabName) ? 'PAD Counsellors' : tabName;
+          target.counsellingBy = tabName;
         }
 
         const getVal = (idx: number) => (idx >= 0 ? (row[idx] || '').trim() : '');
