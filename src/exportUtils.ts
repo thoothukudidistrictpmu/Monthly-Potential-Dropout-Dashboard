@@ -35,6 +35,8 @@ function getExportFieldVal(s: StudentRecord, key: string): string {
       return s.problemIdentification || '-';
     case 'presentHealthSituation':
       return s.presentHealthSituation || '-';
+    case 'acuteOrChronic':
+      return s.acuteOrChronic || '-';
     case 'fitForSchool':
       return formatExportYN(s.fitForSchool);
     case 'involvedInLabour':

@@ -948,6 +948,10 @@ export default function App() {
           deptCustom.presentHealthSituation !== undefined
             ? deptCustom.presentHealthSituation
             : st.presentHealthSituation || '',
+        acuteOrChronic:
+          deptCustom.acuteOrChronic !== undefined
+            ? deptCustom.acuteOrChronic
+            : st.acuteOrChronic || '',
         fitForSchool:
           deptCustom.fitForSchool !== undefined
             ? deptCustom.fitForSchool
@@ -3490,6 +3494,49 @@ export default function App() {
                 );
               })()}
 
+              {/* Acute / Chronic Count Boxes (Health Department only) */}
+              {selectedSlicer === 'Health Department' && (() => {
+                const healthStudents = getDeptSlicerStudents('Health Department');
+                const acuteCount = healthStudents.filter(
+                  (s) => (s.acuteOrChronic || '').trim().toLowerCase() === 'acute'
+                ).length;
+                const chronicCount = healthStudents.filter(
+                  (s) => (s.acuteOrChronic || '').trim().toLowerCase() === 'chronic'
+                ).length;
+
+                return (
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                    <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl overflow-hidden shadow-2xs text-center flex flex-col justify-between">
+                      <div className="bg-[#1e3a5f] text-white px-3 py-2 text-xs font-black uppercase tracking-wider">
+                        Acute
+                      </div>
+                      <div className="p-3.5 sm:p-4">
+                        <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-amber-800 font-mono tracking-tight">
+                          {acuteCount}
+                        </div>
+                        <div className="text-xs sm:text-sm text-slate-700 mt-1.5 font-bold">
+                          Acute Health Cases
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl overflow-hidden shadow-2xs text-center flex flex-col justify-between">
+                      <div className="bg-[#1e3a5f] text-white px-3 py-2 text-xs font-black uppercase tracking-wider">
+                        Chronic
+                      </div>
+                      <div className="p-3.5 sm:p-4">
+                        <div className="text-2xl sm:text-3xl lg:text-4xl font-black text-rose-800 font-mono tracking-tight">
+                          {chronicCount}
+                        </div>
+                        <div className="text-xs sm:text-sm text-slate-700 mt-1.5 font-bold">
+                          Chronic Health Cases
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Student Directory with ALL Columns */}
               {(() => {
                 const deptStudents: StudentRecord[] = getDeptSlicerStudents(selectedSlicer);
@@ -3503,38 +3550,100 @@ export default function App() {
                   (s.counsellorName && s.counsellorName.toLowerCase().includes(deptSearch.toLowerCase())) ||
                   (s.emisId && s.emisId.includes(deptSearch))
                 );
+                const chronicStudents =
+                  selectedSlicer === 'Health Department'
+                    ? filteredStudents.filter(
+                        (s) => (s.acuteOrChronic || '').trim().toLowerCase() === 'chronic'
+                      )
+                    : [];
 
                 return (
-                  <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl shadow-sm overflow-hidden space-y-4">
-                    <div className="bg-[#1e3a5f] text-white px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <h3 className="text-lg font-black text-white tracking-tight flex items-center gap-2">
-                          <Users className="w-5 h-5 text-slate-200" />
-                          <span>Assigned Student Records ({filteredStudents.length})</span>
-                        </h3>
+                  <div className="space-y-6">
+                    <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl shadow-sm overflow-hidden space-y-4">
+                      <div className="bg-[#1e3a5f] text-white px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                          <h3 className="text-lg font-black text-white tracking-tight flex items-center gap-2">
+                            <Users className="w-5 h-5 text-slate-200" />
+                            <span>Assigned Student Records ({filteredStudents.length})</span>
+                          </h3>
+                        </div>
+
+                        <div className="relative">
+                          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                          <input
+                            type="text"
+                            placeholder="Search student, block, EMIS..."
+                            value={deptSearch}
+                            onChange={(e) => setDeptSearch(e.target.value)}
+                            className="text-xs sm:text-sm pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-400 w-full sm:w-60 font-medium"
+                          />
+                        </div>
                       </div>
 
-                      <div className="relative">
-                        <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                        <input
-                          type="text"
-                          placeholder="Search student, block, EMIS..."
-                          value={deptSearch}
-                          onChange={(e) => setDeptSearch(e.target.value)}
-                          className="text-xs sm:text-sm pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-400 w-full sm:w-60 font-medium"
+                      <div className="p-5 sm:p-6 pt-0">
+                        <DepartmentStudentTable
+                          slicerName={selectedSlicer}
+                          students={filteredStudents}
+                          onDeptFieldChange={handleDeptFieldChange}
+                          onFieldBlur={() => void flushPendingSyncs(false)}
+                          emptyMessage={`No student records match your search for ${selectedSlicer}.`}
                         />
                       </div>
                     </div>
 
-                    <div className="p-5 sm:p-6 pt-0">
-                      <DepartmentStudentTable
-                        slicerName={selectedSlicer}
-                        students={filteredStudents}
-                        onDeptFieldChange={handleDeptFieldChange}
-                        onFieldBlur={() => void flushPendingSyncs(false)}
-                        emptyMessage={`No student records match your search for ${selectedSlicer}.`}
-                      />
-                    </div>
+                    {selectedSlicer === 'Health Department' && (
+                      <div className="bg-slate-100 border-2 border-rose-300 rounded-2xl shadow-sm overflow-hidden space-y-4">
+                        <div className="bg-rose-900 text-white px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <h3 className="text-lg font-black text-white tracking-tight flex items-center gap-2">
+                              <HeartPulse className="w-5 h-5 text-rose-200" />
+                              <span>Chronic Students List ({chronicStudents.length})</span>
+                            </h3>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() =>
+                                exportStudentsToExcel(
+                                  chronicStudents,
+                                  `Health_Department_Chronic_Students_${selectedMonth}`,
+                                  'Health Department'
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
+                              title="Download Chronic List Excel"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                              <span>Excel (.xlsx)</span>
+                            </button>
+                            <button
+                              onClick={() =>
+                                exportStudentsToWord(
+                                  chronicStudents,
+                                  `Health_Department_Chronic_Students_${selectedMonth}`,
+                                  'Health Department'
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white shadow-xs border border-white/30 transition-all active:scale-95 cursor-pointer"
+                              title="Download Chronic List Word"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>Word (.doc)</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="p-5 sm:p-6 pt-0">
+                          <DepartmentStudentTable
+                            slicerName="Health Department"
+                            students={chronicStudents}
+                            onDeptFieldChange={handleDeptFieldChange}
+                            onFieldBlur={() => void flushPendingSyncs(false)}
+                            emptyMessage="No students are marked as Chronic yet. Select 'Chronic' in the Whether Acute / Chronic dropdown above."
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

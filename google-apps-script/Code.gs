@@ -73,7 +73,7 @@ var ALLOWED_DEPT_TABS = {
 };
 
 var DEPT_TAB_SPECS = {
-  'Health Dept': ['Re-admitted', 'Health issue/ Diagnosis', 'Present Health', 'Fit for school', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed', 'Action taken / Remarks'],
+  'Health Dept': ['Re-admitted', 'Health issue/ Diagnosis', 'Present Health', 'Whether Acute / Chronic', 'Fit for school', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed', 'Action taken / Remarks'],
   'Fisheries Dept': ['Readmitted', 'Involved in fishing', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'Labour Dept': ['Readmitted', 'Involved in labour or employment', 'Where employed', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'Social Welfare Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed'],

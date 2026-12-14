@@ -90,6 +90,13 @@ export const DEPARTMENT_SCHEMAS: Record<string, DepartmentSchemaConfig> = {
         placeholder: 'Enter present health...',
       },
       {
+        key: 'acuteOrChronic',
+        label: 'Whether Acute / Chronic',
+        sheetHeader: 'Whether Acute / Chronic',
+        type: 'select',
+        options: ['Acute', 'Chronic'],
+      },
+      {
         key: 'fitForSchool',
         label: 'Fit for school',
         sheetHeader: 'Fit for school',

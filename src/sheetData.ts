@@ -290,6 +290,7 @@ export interface StudentRecord {
   reAdmitted?: string;
   problemIdentification?: string;
   presentHealthSituation?: string;
+  acuteOrChronic?: string;
   fitForSchool?: string;
   involvedInLabour?: string;
   involvedInFishing?: string;
@@ -556,6 +557,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
   const reAdmittedIdx = getColIdx(['re-admitted', 'readmitted', 're admitted'], ['re-admitted', 'readmitted'], -1);
   const problemIdentIdx = getColIdx(['health issue/ diagnosis', 'health issue / diagnosis', 'health issue', 'problem identification'], ['health issue', 'diagnosis', 'problem identification'], -1);
   const presentHealthIdx = getColIdx(['present health', 'present health situation'], ['present health'], -1);
+  const acuteOrChronicIdx = getColIdx(['whether acute / chronic', 'whether acute/ chronic', 'whether acute/chronic', 'acute / chronic', 'acute/chronic', 'acute or chronic'], ['acute', 'chronic'], -1);
   const fitForSchoolIdx = getColIdx(['fit for school'], ['fit for school'], -1);
   const involvedLabourIdx = getColIdx(['involved in labour or employment', 'involved in labour'], ['involved in labour'], -1);
   const involvedFishingIdx = getColIdx(['involved in fishing'], ['involved in fishing'], -1);
@@ -568,7 +570,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     nameIdx, genderIdx, stdIdx, secIdx, absentDaysIdx, addressIdx, contactIdx, repeaterIdx,
     lineDeptIdx, dropoutReasonIdx, transferDeptIdx, transferReasonIdx, counsellingIdx, counsellingByIdx,
     counsellorNameIdx, counsellingDateIdx, statusIdx, brteRemarksIdx, deptRemarksIdx, remarksIdx,
-    reAdmittedIdx, problemIdentIdx, presentHealthIdx, fitForSchoolIdx,
+    reAdmittedIdx, problemIdentIdx, presentHealthIdx, acuteOrChronicIdx, fitForSchoolIdx,
     involvedLabourIdx, involvedFishingIdx, whereEmployedIdx, typeOfCounsellingIdx,
   ].filter(idx => idx >= 0));
 
@@ -829,6 +831,12 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
       reAdmitted: derivedReAdmitted,
       problemIdentification: problemIdentIdx >= 0 ? (r[problemIdentIdx] || '').trim() : '',
       presentHealthSituation: presentHealthIdx >= 0 ? (r[presentHealthIdx] || '').trim() : '',
+      acuteOrChronic: acuteOrChronicIdx >= 0 ? (() => {
+        const raw = (r[acuteOrChronicIdx] || '').trim();
+        if (/acute/i.test(raw)) return 'Acute';
+        if (/chronic/i.test(raw)) return 'Chronic';
+        return raw;
+      })() : '',
       fitForSchool: fitForSchoolIdx >= 0 ? toYesNo(r[fitForSchoolIdx] || '') : '',
       involvedInLabour: involvedLabourIdx >= 0 ? toYesNo(r[involvedLabourIdx] || '') : '',
       involvedInFishing: involvedFishingIdx >= 0 ? toYesNo(r[involvedFishingIdx] || '') : '',
@@ -1094,6 +1102,7 @@ export async function fetchAndMergeDepartmentTabs(
           reAdmittedIdx: findIdx(['re-admitted', 'readmitted', 're admitted']),
           problemIdx: findIdx(['health issue/ diagnosis', 'health issue / diagnosis', 'health issue', 'problem identification']),
           healthIdx: findIdx(['present health', 'present health situation']),
+          acuteChronicIdx: findIdx(['whether acute / chronic', 'whether acute/ chronic', 'whether acute/chronic', 'acute / chronic', 'acute/chronic', 'acute or chronic']),
           fitIdx: findIdx(['fit for school']),
           labourIdx: findIdx(['involved in labour or employment', 'involved in labour']),
           fishingIdx: findIdx(['involved in fishing']),
@@ -1158,6 +1167,10 @@ export async function fetchAndMergeDepartmentTabs(
         }
         if (activeIndices.problemIdx >= 0 && getVal(activeIndices.problemIdx)) target.problemIdentification = getVal(activeIndices.problemIdx);
         if (activeIndices.healthIdx >= 0 && getVal(activeIndices.healthIdx)) target.presentHealthSituation = getVal(activeIndices.healthIdx);
+        if (activeIndices.acuteChronicIdx >= 0 && getVal(activeIndices.acuteChronicIdx)) {
+          const acVal = getVal(activeIndices.acuteChronicIdx);
+          target.acuteOrChronic = /acute/i.test(acVal) ? 'Acute' : /chronic/i.test(acVal) ? 'Chronic' : acVal;
+        }
         if (activeIndices.fitIdx >= 0 && getVal(activeIndices.fitIdx)) target.fitForSchool = /^y/i.test(getVal(activeIndices.fitIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fitIdx)) ? 'No' : getVal(activeIndices.fitIdx);
         if (activeIndices.labourIdx >= 0 && getVal(activeIndices.labourIdx)) target.involvedInLabour = /^y/i.test(getVal(activeIndices.labourIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.labourIdx)) ? 'No' : getVal(activeIndices.labourIdx);
         if (activeIndices.fishingIdx >= 0 && getVal(activeIndices.fishingIdx)) target.involvedInFishing = /^y/i.test(getVal(activeIndices.fishingIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fishingIdx)) ? 'No' : getVal(activeIndices.fishingIdx);

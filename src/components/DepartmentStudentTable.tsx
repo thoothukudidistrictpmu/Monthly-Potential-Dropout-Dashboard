@@ -35,6 +35,10 @@ const HEADER_THEME: Record<string, { th: string; td: string }> = {
     th: 'bg-amber-900 border-amber-800',
     td: 'bg-amber-50/40 border-amber-200',
   },
+  acuteOrChronic: {
+    th: 'bg-fuchsia-900 border-fuchsia-800',
+    td: 'bg-fuchsia-50/40 border-fuchsia-200',
+  },
   fitForSchool: {
     th: 'bg-teal-900 border-teal-800',
     td: 'bg-teal-50/40 border-teal-200',
@@ -93,6 +97,8 @@ function getFieldValue(student: StudentRecord, fieldKey: string): string {
       return student.problemIdentification || '';
     case 'presentHealthSituation':
       return student.presentHealthSituation || '';
+    case 'acuteOrChronic':
+      return student.acuteOrChronic || '';
     case 'fitForSchool':
       return normalizeYNValue(student.fitForSchool);
     case 'involvedInLabour':
@@ -327,6 +333,14 @@ export function DepartmentStudentTable({
 
                   if (field.type === 'select') {
                     const opts = field.options || [];
+                    const isAcuteChronic = field.key === 'acuteOrChronic';
+                    const selectStyle = isAcuteChronic
+                      ? val === 'Acute'
+                        ? 'border-amber-400 bg-amber-50 text-amber-950 focus:ring-2 focus:ring-amber-500'
+                        : val === 'Chronic'
+                        ? 'border-rose-400 bg-rose-50 text-rose-950 focus:ring-2 focus:ring-rose-500'
+                        : 'border-slate-300 bg-white text-slate-800 focus:ring-2 focus:ring-slate-400'
+                      : 'border-purple-300 bg-white text-slate-900 focus:ring-2 focus:ring-purple-500';
                     return (
                       <td
                         key={`td-${key}-${field.key}`}
@@ -335,10 +349,10 @@ export function DepartmentStudentTable({
                         <select
                           value={val}
                           onChange={(e) => onDeptFieldChange(key, slicerName, field, e.target.value)}
-                          className="w-full min-w-[190px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 border-purple-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-500 shadow-2xs cursor-pointer whitespace-normal"
+                          className={`w-full min-w-[160px] text-xs font-bold py-1.5 px-2.5 rounded-lg border-2 focus:outline-none shadow-2xs cursor-pointer whitespace-normal ${selectStyle}`}
                           title={field.label}
                         >
-                          <option value="">Select {field.label}</option>
+                          <option value="">{isAcuteChronic ? 'Select (Acute/Chronic)' : `Select ${field.label}`}</option>
                           {opts.map((opt) => (
                             <option key={opt} value={opt}>
                               {opt}
