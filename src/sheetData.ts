@@ -31,15 +31,30 @@ export const AVAILABLE_MONTHS = ['Oct 2026', 'Nov 2026'];
 
 const MONTH_NAME_REGEX = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
 
+function getSheetFetchInit(noStore = false): RequestInit {
+  const init: RequestInit = {};
+  if (noStore) {
+    init.cache = 'no-store';
+  }
+  if (typeof window === 'undefined') {
+    init.headers = { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' };
+  }
+  return init;
+}
+
 export async function fetchLiveMonthTabs(): Promise<{
   tabs: Record<string, string>;
   availableMonths: string[];
   departmentTabs: Record<string, string>;
 }> {
+  if (typeof window !== 'undefined') {
+    return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS, departmentTabs: DEPARTMENT_TABS };
+  }
   try {
-    const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/htmlview`, {
-      headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }
-    });
+    const res = await fetch(
+      `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/htmlview`,
+      getSheetFetchInit(false)
+    );
     if (!res.ok) {
       return { tabs: MONTH_TABS, availableMonths: AVAILABLE_MONTHS, departmentTabs: DEPARTMENT_TABS };
     }
@@ -298,6 +313,7 @@ export interface StudentRecord {
   typeOfCounselling?: string;
   actionTakenRemarks?: string;
   counsellingYN?: string;
+  deptTabValues?: Record<string, Record<string, string>>;
   customFields?: Record<string, string>;
 }
 
@@ -1049,14 +1065,15 @@ export async function fetchAndMergeDepartmentTabs(
       entries.map(async ([tabName, gid]) => {
         try {
           const ts = Date.now();
+          const fetchInit = getSheetFetchInit(true);
           let res = await fetch(
             `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${gid}&_ts=${ts}`,
-            { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+            fetchInit
           );
-          if (!res.ok) {
+          if (!res.ok && typeof window === 'undefined') {
             res = await fetch(
               `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${gid}&_ts=${ts}`,
-              { headers: { 'User-Agent': 'Thoothukudi-Dropout-Dashboard/2.0' }, cache: 'no-store' }
+              fetchInit
             );
           }
           if (!res.ok) return { tabName, csv: '' };
@@ -1152,10 +1169,21 @@ export async function fetchAndMergeDepartmentTabs(
           target.counsellingBy = tabName;
         }
 
+        const canonicalSlicer = matchDepartmentToSlicer(tabName) || tabName;
+        const setDeptFieldVal = (fieldKey: string, val: string) => {
+          if (!target.deptTabValues) target.deptTabValues = {};
+          if (!target.deptTabValues[canonicalSlicer]) target.deptTabValues[canonicalSlicer] = {};
+          target.deptTabValues[canonicalSlicer][fieldKey] = val;
+        };
+
         const getVal = (idx: number) => (idx >= 0 ? (row[idx] || '').trim() : '');
         const reAdm = getVal(activeIndices.reAdmittedIdx);
         if (reAdm) {
-          target.reAdmitted = /^y/i.test(reAdm) ? 'Yes' : /^n/i.test(reAdm) ? 'No' : target.reAdmitted;
+          const normReAdm = /^y/i.test(reAdm) ? 'Yes' : /^n/i.test(reAdm) ? 'No' : '';
+          if (normReAdm) {
+            setDeptFieldVal('reAdmitted', normReAdm);
+            target.reAdmitted = normReAdm;
+          }
           if (/^y/i.test(reAdm)) {
             target.status = 'Re - Enrolled in  school';
             target.isReEnrolled = true;
@@ -1165,17 +1193,50 @@ export async function fetchAndMergeDepartmentTabs(
             target.isStatusNotUpdated = false;
           }
         }
-        if (activeIndices.problemIdx >= 0 && getVal(activeIndices.problemIdx)) target.problemIdentification = getVal(activeIndices.problemIdx);
-        if (activeIndices.healthIdx >= 0 && getVal(activeIndices.healthIdx)) target.presentHealthSituation = getVal(activeIndices.healthIdx);
-        if (activeIndices.acuteChronicIdx >= 0 && getVal(activeIndices.acuteChronicIdx)) {
-          const acVal = getVal(activeIndices.acuteChronicIdx);
-          target.acuteOrChronic = /acute/i.test(acVal) ? 'Acute' : /chronic/i.test(acVal) ? 'Chronic' : acVal;
+        const problemVal = getVal(activeIndices.problemIdx);
+        if (problemVal) {
+          setDeptFieldVal('problemIdentification', problemVal);
+          target.problemIdentification = problemVal;
         }
-        if (activeIndices.fitIdx >= 0 && getVal(activeIndices.fitIdx)) target.fitForSchool = /^y/i.test(getVal(activeIndices.fitIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fitIdx)) ? 'No' : getVal(activeIndices.fitIdx);
-        if (activeIndices.labourIdx >= 0 && getVal(activeIndices.labourIdx)) target.involvedInLabour = /^y/i.test(getVal(activeIndices.labourIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.labourIdx)) ? 'No' : getVal(activeIndices.labourIdx);
-        if (activeIndices.fishingIdx >= 0 && getVal(activeIndices.fishingIdx)) target.involvedInFishing = /^y/i.test(getVal(activeIndices.fishingIdx)) ? 'Yes' : /^n/i.test(getVal(activeIndices.fishingIdx)) ? 'No' : getVal(activeIndices.fishingIdx);
-        if (activeIndices.whereIdx >= 0 && getVal(activeIndices.whereIdx)) target.whereEmployed = getVal(activeIndices.whereIdx);
-        if (activeIndices.typeCounselIdx >= 0 && getVal(activeIndices.typeCounselIdx)) target.typeOfCounselling = getVal(activeIndices.typeCounselIdx);
+        const healthVal = getVal(activeIndices.healthIdx);
+        if (healthVal) {
+          setDeptFieldVal('presentHealthSituation', healthVal);
+          target.presentHealthSituation = healthVal;
+        }
+        const acVal = getVal(activeIndices.acuteChronicIdx);
+        if (acVal) {
+          const normAc = /acute/i.test(acVal) ? 'Acute' : /chronic/i.test(acVal) ? 'Chronic' : acVal;
+          setDeptFieldVal('acuteOrChronic', normAc);
+          target.acuteOrChronic = normAc;
+        }
+        const fitVal = getVal(activeIndices.fitIdx);
+        if (fitVal) {
+          const normFit = /^y/i.test(fitVal) ? 'Yes' : /^n/i.test(fitVal) ? 'No' : fitVal;
+          setDeptFieldVal('fitForSchool', normFit);
+          target.fitForSchool = normFit;
+        }
+        const labourVal = getVal(activeIndices.labourIdx);
+        if (labourVal) {
+          const normLabour = /^y/i.test(labourVal) ? 'Yes' : /^n/i.test(labourVal) ? 'No' : labourVal;
+          setDeptFieldVal('involvedInLabour', normLabour);
+          target.involvedInLabour = normLabour;
+        }
+        const fishingVal = getVal(activeIndices.fishingIdx);
+        if (fishingVal) {
+          const normFishing = /^y/i.test(fishingVal) ? 'Yes' : /^n/i.test(fishingVal) ? 'No' : fishingVal;
+          setDeptFieldVal('involvedInFishing', normFishing);
+          target.involvedInFishing = normFishing;
+        }
+        const whereVal = getVal(activeIndices.whereIdx);
+        if (whereVal) {
+          setDeptFieldVal('whereEmployed', whereVal);
+          target.whereEmployed = whereVal;
+        }
+        const typeCounselVal = getVal(activeIndices.typeCounselIdx);
+        if (typeCounselVal) {
+          setDeptFieldVal('typeOfCounselling', typeCounselVal);
+          target.typeOfCounselling = typeCounselVal;
+        }
 
         const counselVal =
           activeIndices.counselIdx >= 0 &&
@@ -1187,24 +1248,46 @@ export async function fetchAndMergeDepartmentTabs(
         if (counselVal) {
           const isY = /^y/i.test(counselVal);
           const isN = /^n/i.test(counselVal);
-          target.counsellingYN = isY ? 'Yes' : isN ? 'No' : target.counsellingYN;
-          target.counsellingRequired = isY ? 'Yes' : isN ? 'No' : target.counsellingRequired;
-          target.isCounsellingNeeded = isY;
+          if (isY || isN) {
+            const normC = isY ? 'Yes' : 'No';
+            setDeptFieldVal('counsellingYN', normC);
+            target.counsellingYN = normC;
+            target.counsellingRequired = normC;
+            target.isCounsellingNeeded = isY;
+          }
         }
-        if (activeIndices.transferIdx >= 0 && getVal(activeIndices.transferIdx)) {
-          const rawTr = getVal(activeIndices.transferIdx);
-          target.transferRequestDept = /district child protection/i.test(rawTr) ? 'DCPO' : rawTr;
+        const rawTr = getVal(activeIndices.transferIdx);
+        if (rawTr) {
+          const normTr = /district child protection/i.test(rawTr) ? 'DCPO' : rawTr;
+          setDeptFieldVal('transferRequestDept', normTr);
+          target.transferRequestDept = normTr;
         }
-        if (activeIndices.transferReasonIdx >= 0 && getVal(activeIndices.transferReasonIdx)) {
-          target.transferReason = getVal(activeIndices.transferReasonIdx);
+        const trReasonVal = getVal(activeIndices.transferReasonIdx);
+        if (trReasonVal) {
+          setDeptFieldVal('transferReason', trReasonVal);
+          target.transferReason = trReasonVal;
         }
-        if (activeIndices.reasonIdx >= 0 && getVal(activeIndices.reasonIdx)) target.dropoutReason = getVal(activeIndices.reasonIdx);
-        if (activeIndices.counselorNameIdx >= 0 && getVal(activeIndices.counselorNameIdx)) target.counsellorName = getVal(activeIndices.counselorNameIdx);
-        if (activeIndices.dateCounselIdx >= 0 && getVal(activeIndices.dateCounselIdx)) target.counsellingDate = getVal(activeIndices.dateCounselIdx);
-        if (activeIndices.remarksIdx >= 0 && getVal(activeIndices.remarksIdx)) {
-          target.actionTakenRemarks = getVal(activeIndices.remarksIdx);
-          target.deptRemarks = getVal(activeIndices.remarksIdx);
-          target.remarks = getVal(activeIndices.remarksIdx);
+        const reasonVal = getVal(activeIndices.reasonIdx);
+        if (reasonVal) {
+          setDeptFieldVal('dropoutReason', reasonVal);
+          target.dropoutReason = reasonVal;
+        }
+        const counselorNameVal = getVal(activeIndices.counselorNameIdx);
+        if (counselorNameVal) {
+          setDeptFieldVal('counsellorName', counselorNameVal);
+          target.counsellorName = counselorNameVal;
+        }
+        const dateCounselVal = getVal(activeIndices.dateCounselIdx);
+        if (dateCounselVal) {
+          setDeptFieldVal('counsellingDate', dateCounselVal);
+          target.counsellingDate = dateCounselVal;
+        }
+        const remarksVal = getVal(activeIndices.remarksIdx);
+        if (remarksVal) {
+          setDeptFieldVal('actionTakenRemarks', remarksVal);
+          target.actionTakenRemarks = remarksVal;
+          target.deptRemarks = remarksVal;
+          target.remarks = remarksVal;
         }
       }
     }

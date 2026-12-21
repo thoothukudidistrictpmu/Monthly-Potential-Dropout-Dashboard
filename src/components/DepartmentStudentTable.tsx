@@ -89,50 +89,79 @@ const HEADER_THEME: Record<string, { th: string; td: string }> = {
   },
 };
 
-function getFieldValue(student: StudentRecord, fieldKey: string): string {
+function getFieldValue(student: StudentRecord, fieldKey: string, slicerName: string): string {
+  const deptMap = student.deptTabValues;
+  const ownDeptVal = deptMap?.[slicerName]?.[fieldKey];
+  const hasOwnDeptVal = ownDeptVal !== undefined;
+  const otherDeptHasVal =
+    !hasOwnDeptVal &&
+    Boolean(deptMap) &&
+    Object.entries(deptMap!).some(
+      ([deptKey, fields]) => deptKey !== slicerName && fields?.[fieldKey] !== undefined
+    );
+
+  const raw = hasOwnDeptVal
+    ? ownDeptVal
+    : otherDeptHasVal
+    ? ''
+    : (() => {
+        switch (fieldKey) {
+          case 'reAdmitted':
+            return student.reAdmitted || '';
+          case 'problemIdentification':
+            return student.problemIdentification || '';
+          case 'presentHealthSituation':
+            return student.presentHealthSituation || '';
+          case 'acuteOrChronic':
+            return student.acuteOrChronic || '';
+          case 'fitForSchool':
+            return student.fitForSchool || '';
+          case 'involvedInLabour':
+            return student.involvedInLabour || '';
+          case 'involvedInFishing':
+            return student.involvedInFishing || '';
+          case 'whereEmployed':
+            return student.whereEmployed || '';
+          case 'dropoutReason':
+            return student.dropoutReason || '';
+          case 'counsellorName':
+            return student.counsellorName || '';
+          case 'counsellingDate':
+            return student.counsellingDate || '';
+          case 'typeOfCounselling':
+            return student.typeOfCounselling || '';
+          case 'transferRequestDept':
+            return student.transferRequestDept || '';
+          case 'transferReason':
+            return student.transferReason || '';
+          case 'counsellingYN':
+            return student.counsellingYN !== undefined
+              ? student.counsellingYN
+              : student.counsellingRequired || '';
+          case 'actionTakenRemarks':
+            return student.actionTakenRemarks !== undefined
+              ? student.actionTakenRemarks
+              : student.deptRemarks || '';
+          default:
+            return '';
+        }
+      })();
+
   switch (fieldKey) {
     case 'reAdmitted':
-      return normalizeYNValue(student.reAdmitted);
-    case 'problemIdentification':
-      return student.problemIdentification || '';
-    case 'presentHealthSituation':
-      return student.presentHealthSituation || '';
-    case 'acuteOrChronic':
-      return student.acuteOrChronic || '';
     case 'fitForSchool':
-      return normalizeYNValue(student.fitForSchool);
     case 'involvedInLabour':
-      return normalizeYNValue(student.involvedInLabour);
     case 'involvedInFishing':
-      return normalizeYNValue(student.involvedInFishing);
-    case 'whereEmployed':
-      return student.whereEmployed || '';
-    case 'dropoutReason':
-      return student.dropoutReason || '';
-    case 'counsellorName':
-      return student.counsellorName || '';
+    case 'counsellingYN':
+      return normalizeYNValue(raw);
     case 'counsellingDate':
-      return normalizeDateInputValue(student.counsellingDate);
-    case 'typeOfCounselling':
-      return student.typeOfCounselling || '';
+      return normalizeDateInputValue(raw);
     case 'transferRequestDept': {
-      const rawT = (student.transferRequestDept || '').trim();
+      const rawT = (raw || '').trim();
       return /district child protection/i.test(rawT) ? 'DCPO' : rawT;
     }
-    case 'transferReason':
-      return student.transferReason || '';
-    case 'counsellingYN':
-      return normalizeYNValue(
-        student.counsellingYN !== undefined
-          ? student.counsellingYN
-          : student.counsellingRequired
-      );
-    case 'actionTakenRemarks':
-      return student.actionTakenRemarks !== undefined
-        ? student.actionTakenRemarks
-        : student.deptRemarks || '';
     default:
-      return '';
+      return raw || '';
   }
 }
 
@@ -263,7 +292,7 @@ export function DepartmentStudentTable({
 
                 {/* Department-Specific Controls */}
                 {fields.map((field) => {
-                  const val = getFieldValue(st, field.key);
+                  const val = getFieldValue(st, field.key, slicerName);
                   const theme = HEADER_THEME[field.key] || {
                     th: 'bg-indigo-900 border-indigo-800',
                     td: 'bg-indigo-50/40 border-indigo-200',

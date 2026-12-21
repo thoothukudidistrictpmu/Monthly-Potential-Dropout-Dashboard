@@ -225,6 +225,9 @@ export default function App() {
   const [editedCounsellorName, setEditedCounsellorName] = useState<Record<string, string>>({});
   const [editedCounsellingDate, setEditedCounsellingDate] = useState<Record<string, string>>({});
   const [editedDeptCustomFields, setEditedDeptCustomFields] = useState<Record<string, Record<string, string>>>({});
+  const [editedDeptBySlicer, setEditedDeptBySlicer] = useState<
+    Record<string, Record<string, Record<string, string>>>
+  >({});
   const [deptShowTransferMap, setDeptShowTransferMap] = useState<Record<string, boolean>>({});
   const [statusSaveNotice, setStatusSaveNotice] = useState<string | null>(null);
   const [statusSaveIsError, setStatusSaveIsError] = useState<boolean>(false);
@@ -243,6 +246,8 @@ export default function App() {
   });
   const syncTimersRef = useRef<Record<string, number>>({});
   const statusNoticeTimerRef = useRef<number | null>(null);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingUnsyncedRef = useRef<Record<string, PendingSyncItem>>({});
   const pendingSyncMapRef = useRef<Record<string, {
     month: string;
     studentKey: string;
@@ -393,6 +398,11 @@ export default function App() {
       const savedDeptCustom = localStorage.getItem(deptCustomKey);
       if (savedDeptCustom) setEditedDeptCustomFields(JSON.parse(savedDeptCustom));
       else setEditedDeptCustomFields({});
+
+      const deptBySlicerKey = `thoothukudi_dept_by_slicer_${selectedMonth}`;
+      const savedDeptBySlicer = localStorage.getItem(deptBySlicerKey);
+      if (savedDeptBySlicer) setEditedDeptBySlicer(JSON.parse(savedDeptBySlicer));
+      else setEditedDeptBySlicer({});
     } catch {
       // Ignore localStorage errors
     }
@@ -462,7 +472,7 @@ export default function App() {
         else if (/nov/i.test(monthToFetch)) normalizedMonth = 'Nov 2026';
 
         const targetGid = liveTabs[normalizedMonth] || liveTabs[monthToFetch] || MONTH_TABS[normalizedMonth] || MONTH_TABS[monthToFetch] || '1041272865';
-        const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:csv&gid=${targetGid}&_ts=${Date.now()}`;
+        const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${targetGid}&_ts=${Date.now()}`;
         const sheetRes = await fetch(directUrl, { cache: 'no-store' });
         if (!sheetRes.ok) {
           throw new Error(`Google Sheet returned HTTP ${sheetRes.status} for sheet "${monthToFetch}".`);
@@ -525,12 +535,14 @@ export default function App() {
     ...(it.studentRowAtoN ? { studentRowAtoN: it.studentRowAtoN } : {}),
   });
 
-  const sendSyncItems = async (items: PendingSyncItem[], useKeepalive = false) => {
-    if (items.length === 0) return;
+  const getSyncItemKey = (it: PendingSyncItem) =>
+    `${it.month}:${it.studentKey}:${it.department || it.departmentTab || ''}:${it.deptField || it.field || ''}`;
 
+  const executeSyncRequest = async (
+    items: PendingSyncItem[],
+    useKeepalive = false
+  ): Promise<{ ok: boolean; errMsg?: string }> => {
     const activeWebhookUrl = sheetSyncUrl.trim();
-    const labelSummary = items.length === 1 ? items[0].label : `${items.length} updates`;
-
     const requestBody =
       items.length === 1
         ? {
@@ -554,10 +566,7 @@ export default function App() {
       const json = contentType.includes('application/json') ? await res.json() : null;
 
       if (res.ok && json?.success) {
-        if (!useKeepalive) {
-          showSaveNotice(`${labelSummary} synced to Google Sheet`, false, 3000);
-        }
-        return;
+        return { ok: true };
       }
 
       const errMsg =
@@ -579,18 +588,13 @@ export default function App() {
             body: JSON.stringify(directPayload),
             keepalive: useKeepalive,
           });
-          if (!useKeepalive) {
-            showSaveNotice(`${labelSummary} sent to Google Sheet`, false, 3000);
-          }
-          return;
+          return { ok: true };
         } catch {
-          // fall through to error notice
+          // fall through to error result
         }
       }
 
-      if (!useKeepalive) {
-        showSaveNotice(`Sheet sync failed (${errMsg}) — saved on this device only`, true, 5000);
-      }
+      return { ok: false, errMsg };
     } catch (err: any) {
       if (activeWebhookUrl) {
         try {
@@ -605,36 +609,91 @@ export default function App() {
             body: JSON.stringify(directPayload),
             keepalive: useKeepalive,
           });
-          if (!useKeepalive) {
-            showSaveNotice(`${labelSummary} sent to Google Sheet`, false, 3000);
-          }
-          return;
+          return { ok: true };
         } catch {
-          // fall through to error notice
+          // fall through to error result
         }
       }
-      if (!useKeepalive) {
+      return { ok: false, errMsg: err?.message || 'network failure' };
+    }
+  };
+
+  const sendSyncItems = async (items: PendingSyncItem[], useKeepalive = false) => {
+    if (items.length === 0) return;
+
+    // Deduplicate/coalesce by field key so only the latest typed value is written
+    const latestByKey = new Map<string, PendingSyncItem>();
+    for (const it of items) {
+      latestByKey.set(getSyncItemKey(it), it);
+    }
+    const batch = Array.from(latestByKey.values());
+    const labelSummary = batch.length === 1 ? batch[0].label : `${batch.length} updates`;
+
+    // On pagehide/visibilitychange send immediately with keepalive
+    if (useKeepalive) {
+      await executeSyncRequest(batch, true);
+      return;
+    }
+
+    const runTask = async () => {
+      // Skip items that were already superseded by a newer queued value for the same field
+      let result: { ok: boolean; errMsg?: string } = { ok: false, errMsg: 'network failure' };
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        result = await executeSyncRequest(batch, false);
+        if (result.ok) break;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => window.setTimeout(r, 900 * attempt));
+        }
+      }
+
+      if (result.ok) {
+        for (const it of batch) {
+          const k = getSyncItemKey(it);
+          if (pendingUnsyncedRef.current[k] === it) {
+            delete pendingUnsyncedRef.current[k];
+          }
+        }
+        showSaveNotice(`${labelSummary} synced to Google Sheet`, false, 3000);
+      } else {
+        for (const it of batch) {
+          pendingUnsyncedRef.current[getSyncItemKey(it)] = it;
+        }
         showSaveNotice(
-          `Sheet sync error (${err?.message || 'network failure'}) — saved on this device only`,
+          `Sheet sync failed (${result.errMsg || 'error'}) — kept safely here and will retry on next edit/refresh`,
           true,
-          5000
+          5500
         );
       }
-    }
+    };
+
+    syncQueueRef.current = syncQueueRef.current.then(runTask, runTask);
+    await syncQueueRef.current;
   };
 
   const flushPendingSyncs = async (useKeepalive = false) => {
     const entries = Object.entries(pendingSyncMapRef.current);
-    if (entries.length === 0) return;
+    const unsyncedEntries = Object.entries(pendingUnsyncedRef.current);
+    const mergedMap = new Map<string, PendingSyncItem>();
 
-    const itemsToSend: PendingSyncItem[] = [];
+    for (const [k, item] of unsyncedEntries) {
+      mergedMap.set(k, item);
+    }
     for (const [timerKey, item] of entries) {
       if (syncTimersRef.current[timerKey]) {
         window.clearTimeout(syncTimersRef.current[timerKey]);
         delete syncTimersRef.current[timerKey];
       }
       delete pendingSyncMapRef.current[timerKey];
-      itemsToSend.push(item);
+      mergedMap.set(getSyncItemKey(item), item);
+    }
+
+    const itemsToSend = Array.from(mergedMap.values());
+    if (itemsToSend.length === 0) {
+      if (!useKeepalive) {
+        await syncQueueRef.current;
+      }
+      return;
     }
 
     if (!useKeepalive) {
@@ -687,6 +746,29 @@ export default function App() {
     fieldDef: DepartmentFieldDef,
     value: string
   ) => {
+    const activeMonth = selectedMonth;
+
+    setEditedDeptBySlicer((prev) => {
+      const existingSlicer = prev[slicerName] || {};
+      const existingForStudent = existingSlicer[studentKey] || {};
+      const next = {
+        ...prev,
+        [slicerName]: {
+          ...existingSlicer,
+          [studentKey]: {
+            ...existingForStudent,
+            [fieldDef.key]: value,
+          },
+        },
+      };
+      try {
+        localStorage.setItem(`thoothukudi_dept_by_slicer_${activeMonth}`, JSON.stringify(next));
+      } catch (e) {
+        console.warn('Could not save per-department field to localStorage', e);
+      }
+      return next;
+    });
+
     setEditedDeptCustomFields((prev) => {
       const existingForStudent = prev[studentKey] || {};
       const next = {
@@ -697,7 +779,7 @@ export default function App() {
         },
       };
       try {
-        localStorage.setItem(`thoothukudi_dept_custom_${selectedMonth}`, JSON.stringify(next));
+        localStorage.setItem(`thoothukudi_dept_custom_${activeMonth}`, JSON.stringify(next));
       } catch (e) {
         console.warn('Could not save department field to localStorage', e);
       }
@@ -715,7 +797,7 @@ export default function App() {
       setEditedStatuses((prev) => {
         const next = { ...prev, [studentKey]: nextStatus };
         try {
-          localStorage.setItem(`thoothukudi_status_edits_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_status_edits_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -725,7 +807,7 @@ export default function App() {
       setEditedCounselling((prev) => {
         const next = { ...prev, [studentKey]: nextCounselling };
         try {
-          localStorage.setItem(`thoothukudi_counselling_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_counselling_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -733,7 +815,7 @@ export default function App() {
       setEditedDropoutReasons((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_dropout_reasons_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_dropout_reasons_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -741,7 +823,7 @@ export default function App() {
       setEditedTransferDepts((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_transfers_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_transfers_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -749,7 +831,7 @@ export default function App() {
       setEditedTransferReasons((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_transfer_reasons_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_transfer_reasons_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -757,7 +839,7 @@ export default function App() {
       setEditedCounsellorName((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_counsellor_name_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_counsellor_name_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -765,7 +847,7 @@ export default function App() {
       setEditedCounsellingDate((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_counselling_date_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_counselling_date_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -773,7 +855,7 @@ export default function App() {
       setEditedDeptRemarks((prev) => {
         const next = { ...prev, [studentKey]: value };
         try {
-          localStorage.setItem(`thoothukudi_dept_remarks_${selectedMonth}`, JSON.stringify(next));
+          localStorage.setItem(`thoothukudi_dept_remarks_${activeMonth}`, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -796,16 +878,16 @@ export default function App() {
 
     const debounceMs =
       fieldDef.type === 'text' || fieldDef.type === 'textarea' || fieldDef.type === 'date'
-        ? 600
+        ? 900
         : 0;
-    const timerKey = `${selectedMonth}:${studentKey}:${slicerName}:${fieldDef.key}`;
+    const timerKey = `${activeMonth}:${studentKey}:${slicerName}:${fieldDef.key}`;
     if (syncTimersRef.current[timerKey]) {
       window.clearTimeout(syncTimersRef.current[timerKey]);
       delete syncTimersRef.current[timerKey];
     }
 
     const item: PendingSyncItem = {
-      month: selectedMonth,
+      month: activeMonth,
       studentKey,
       emisId: targetStudent.emisId || '',
       studentName: targetStudent.studentName || '',
@@ -844,6 +926,30 @@ export default function App() {
     return studentsList.map(st => {
       const key = st.emisId || String(st.sNo);
       const deptCustom = editedDeptCustomFields[key] || {};
+      const mergedDeptTabValues: Record<string, Record<string, string>> = {};
+      if (st.deptTabValues) {
+        for (const [deptName, fields] of Object.entries(st.deptTabValues)) {
+          mergedDeptTabValues[deptName] = { ...fields };
+        }
+      }
+      for (const [deptName, studentsMap] of Object.entries(editedDeptBySlicer)) {
+        const slicerStudentEdits = studentsMap?.[key];
+        if (slicerStudentEdits) {
+          mergedDeptTabValues[deptName] = {
+            ...(mergedDeptTabValues[deptName] || {}),
+            ...slicerStudentEdits,
+          };
+        }
+      }
+      // Preserve pre-existing local edits saved before per-slicer storage was added
+      if (st.lineDept && Object.keys(deptCustom).length > 0) {
+        for (const [fKey, fVal] of Object.entries(deptCustom)) {
+          if (mergedDeptTabValues[st.lineDept]?.[fKey] === undefined) {
+            if (!mergedDeptTabValues[st.lineDept]) mergedDeptTabValues[st.lineDept] = {};
+            mergedDeptTabValues[st.lineDept][fKey] = fVal;
+          }
+        }
+      }
       const customStatus = editedStatuses[key] !== undefined ? editedStatuses[key] : st.status;
       const customDropoutReason =
         deptCustom.dropoutReason !== undefined
@@ -975,6 +1081,7 @@ export default function App() {
         isReEnrolled,
         isMigrated,
         isStatusNotUpdated,
+        deptTabValues: mergedDeptTabValues,
       };
     });
   };

@@ -27,7 +27,35 @@ function formatExportYN(val: string | undefined): string {
   return val || '-';
 }
 
-function getExportFieldVal(s: StudentRecord, key: string): string {
+function getExportFieldVal(s: StudentRecord, key: string, departmentName?: string): string {
+  const deptMap = s.deptTabValues;
+  const ownDeptVal = departmentName ? deptMap?.[departmentName]?.[key] : undefined;
+  const hasOwnDeptVal = ownDeptVal !== undefined;
+  const otherDeptHasVal =
+    Boolean(departmentName) &&
+    !hasOwnDeptVal &&
+    Boolean(deptMap) &&
+    Object.entries(deptMap!).some(
+      ([deptKey, fields]) => deptKey !== departmentName && fields?.[key] !== undefined
+    );
+
+  if (hasOwnDeptVal || otherDeptHasVal) {
+    const val = hasOwnDeptVal ? ownDeptVal || '' : '';
+    if (!val) return '-';
+    switch (key) {
+      case 'reAdmitted':
+      case 'fitForSchool':
+      case 'involvedInLabour':
+      case 'involvedInFishing':
+      case 'counsellingYN':
+        return formatExportYN(val);
+      case 'transferRequestDept':
+        return /district child protection/i.test(val) ? 'DCPO' : val;
+      default:
+        return val;
+    }
+  }
+
   switch (key) {
     case 'reAdmitted':
       return formatExportYN(s.reAdmitted);
@@ -92,7 +120,7 @@ export function exportStudentsToExcel(
         'Contact No': s.contactNo,
       };
       schema.fields.forEach((f) => {
-        row[f.label] = getExportFieldVal(s, f.key);
+        row[f.label] = getExportFieldVal(s, f.key, departmentName);
       });
       return row;
     }
@@ -436,7 +464,8 @@ export function exportStudentsToWord(
                 (f) =>
                   `<td style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">${getExportFieldVal(
                     s,
-                    f.key
+                    f.key,
+                    departmentName
                   )}</td>`
               )
               .join('')}
