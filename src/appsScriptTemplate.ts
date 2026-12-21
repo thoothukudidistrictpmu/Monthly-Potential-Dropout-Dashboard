@@ -73,11 +73,11 @@ var DEPT_TAB_SPECS = {
   'Fisheries Dept': ['Readmitted', 'Involved in fishing', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'Labour Dept': ['Readmitted', 'Involved in labour or employment', 'Where employed', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'Social Welfare Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Transfer to other dept', 'Reason for Transfer', 'Counselling needed'],
-  'DCPO': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks'],
-  'Revenue Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Counselling'],
-  'DDRO': ['Re-admitted', 'Dropout Reason', 'Type of Counselling', 'Action taken / Remarks', 'Counselling needed'],
+  'DCPO': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks', 'Transfer to other dept', 'Reason for Transfer'],
+  'Revenue Dept': ['Re-admitted', 'Dropout Reason', 'Action taken / Remarks', 'Counselling', 'Transfer to other dept', 'Reason for Transfer'],
+  'DDRO': ['Re-admitted', 'Dropout Reason', 'Type of Counselling', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
   'DSE': ['Re-admitted', 'Action taken / Remarks', 'Counselling needed', 'Transfer to other dept', 'Reason for Transfer'],
-  'ICTC Counsellors': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks'],
+  'ICTC Counsellors': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks', 'Transfer to other dept', 'Reason for Transfer'],
   'PAD': ['Re-admitted', 'Dropout Reason', 'Counsellor Name', 'Date of Counselling', 'Action taken / Remarks']
 };
 
