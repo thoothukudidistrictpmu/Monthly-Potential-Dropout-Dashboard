@@ -470,6 +470,8 @@ export default function App() {
         if (/sep/i.test(monthToFetch)) normalizedMonth = 'Sep 2026';
         else if (/oct/i.test(monthToFetch)) normalizedMonth = 'Oct 2026';
         else if (/nov/i.test(monthToFetch)) normalizedMonth = 'Nov 2026';
+        else if (/dec/i.test(monthToFetch)) normalizedMonth = 'Dec 2026';
+        else if (/jan/i.test(monthToFetch)) normalizedMonth = 'Jan 2027';
 
         const targetGid = liveTabs[normalizedMonth] || liveTabs[monthToFetch] || MONTH_TABS[normalizedMonth] || MONTH_TABS[monthToFetch] || '1041272865';
         const directUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/export?format=csv&gid=${targetGid}&_ts=${Date.now()}`;
@@ -1168,16 +1170,7 @@ export default function App() {
   const lineOverviewDeptList = [...deptList, 'ICTC Counsellors'];
 
   const computedDepartments: DepartmentAbstract[] = lineOverviewDeptList.map(deptName => {
-    const deptStudents =
-      deptName === 'ICTC Counsellors'
-        ? allStudents.filter(s => {
-            const by = (s.counsellingBy || '').toLowerCase().trim();
-            const transferredHere =
-              Boolean(s.transferRequestDept) &&
-              doesTransferMatchSlicer(s.transferRequestDept, 'ICTC Counsellors');
-            return s.lineDept === 'ICTC Counsellors' || by.includes('ictc') || transferredHere;
-          })
-        : allStudents.filter(s => s.lineDept === deptName);
+    const deptStudents = allStudents.filter(s => s.lineDept === deptName);
     return {
       id: deptName.toLowerCase().replace(/\s+/g, '-'),
       name: deptName,

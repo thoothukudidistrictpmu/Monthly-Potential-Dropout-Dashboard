@@ -878,12 +878,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
     }
   });
 
-  const ictcCount = students.filter(
-    s =>
-      s.lineDept === 'ICTC Counsellors' ||
-      (s.counsellingBy || '').toLowerCase().includes('ictc') ||
-      /ictc/i.test(s.transferRequestDept || '')
-  ).length;
+  const ictcCount = deptCounts['ICTC Counsellors'] || 0;
 
   const lineDepartmentData = [
     { name: 'DCPO', count: deptCounts['DCPO'], fullName: 'District Child Protection Unit (DCPO)' },
@@ -939,15 +934,7 @@ export function processSheetCSV(csvText: string, month: string): DashboardPayloa
 
   // Build All Line Departments Abstract
   const allLineDepartmentsAbstract: DepartmentAbstract[] = deptList.map(deptName => {
-    const deptStudents =
-      deptName === 'ICTC Counsellors'
-        ? students.filter(
-            s =>
-              s.lineDept === 'ICTC Counsellors' ||
-              (s.counsellingBy || '').toLowerCase().includes('ictc') ||
-              /ictc/i.test(s.transferRequestDept || '')
-          )
-        : students.filter(s => s.lineDept === deptName);
+    const deptStudents = students.filter(s => s.lineDept === deptName);
     return {
       id: deptName.toLowerCase().replace(/\s+/g, '-'),
       name: deptName,
@@ -1098,7 +1085,6 @@ export async function fetchAndMergeDepartmentTabs(
 
       let currentSectionMonth = '';
       let activeIndices: Record<string, number> | null = null;
-      const isCounsellorTab = /counsellor|^pad$/i.test(tabName.trim());
 
       const buildIndices = (headerRow: string[]): Record<string, number> => {
         const headers = headerRow.map(h => (h || '').trim().toLowerCase());
@@ -1164,10 +1150,6 @@ export async function fetchAndMergeDepartmentTabs(
         const rowName = activeIndices.nameIdx >= 0 ? (row[activeIndices.nameIdx] || '').trim().toLowerCase() : '';
         const target = (rowEmis && byEmis.get(rowEmis)) || (rowName && byName.get(rowName));
         if (!target) continue;
-
-        if (isCounsellorTab && !target.counsellingBy) {
-          target.counsellingBy = tabName;
-        }
 
         const canonicalSlicer = matchDepartmentToSlicer(tabName) || tabName;
         const setDeptFieldVal = (fieldKey: string, val: string) => {
@@ -1291,12 +1273,9 @@ export async function fetchAndMergeDepartmentTabs(
         }
       }
     }
-    // Recompute ICTC Counsellors count in lineDepartmentData & allLineDepartmentsAbstract after merging department/counsellor tabs
+    // Keep ICTC Counsellors aligned strictly with assigned lineDept === 'ICTC Counsellors'
     const mergedIctcStudents = payload.students.filter(
-      s =>
-        s.lineDept === 'ICTC Counsellors' ||
-        (s.counsellingBy || '').toLowerCase().includes('ictc') ||
-        /ictc/i.test(s.transferRequestDept || '')
+      s => s.lineDept === 'ICTC Counsellors'
     );
     if (Array.isArray(payload.lineDepartmentData)) {
       payload.lineDepartmentData = payload.lineDepartmentData.map(item =>

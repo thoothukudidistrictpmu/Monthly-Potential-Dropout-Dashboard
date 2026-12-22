@@ -54,20 +54,18 @@ export function CounsellorSlicerView({
       icon: HeartPulse,
       badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300',
       headerGradient: 'from-emerald-900 to-teal-950',
-      keyword: 'ictc',
     },
   }[agencyName];
 
   const IconComponent = agencyMeta.icon;
-  const keyword = agencyMeta.keyword;
 
-  const assignedAgencyStudents = allStudents.filter((s) => {
-    const by = (s.counsellingBy || '').toLowerCase().trim();
-    const transferredHere =
+  const assignedAgencyStudents = allStudents.filter((s) => s.lineDept === agencyName);
+  const incomingTransfers = allStudents.filter(
+    (s) =>
+      s.lineDept !== agencyName &&
       Boolean(s.transferRequestDept) &&
-      doesTransferMatchSlicer(s.transferRequestDept, agencyName);
-    return s.lineDept === agencyName || by.includes(keyword) || transferredHere;
-  });
+      doesTransferMatchSlicer(s.transferRequestDept, agencyName)
+  );
 
   const allCounsellingCases = allStudents.filter((s) => s.isCounsellingNeeded || /^y/i.test(s.counsellingYN || ''));
 
@@ -209,6 +207,43 @@ export function CounsellorSlicerView({
           </div>
         </div>
       </div>
+
+      {/* Incoming Transfer Requests (shown separately, matching other line departments) */}
+      {incomingTransfers.length > 0 && (
+        <div className="bg-amber-50/70 border-2 border-amber-300 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="bg-amber-800 text-white px-5 py-3 flex items-center justify-between gap-2">
+            <span className="text-sm font-black tracking-tight">
+              Incoming Transfer Requests ({incomingTransfers.length})
+            </span>
+          </div>
+          <div className="p-4 overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm whitespace-nowrap">
+              <thead className="bg-amber-100 text-amber-950 font-black border-b border-amber-300">
+                <tr>
+                  <th className="py-2 px-3">Student Name</th>
+                  <th className="py-2 px-3">EMIS ID</th>
+                  <th className="py-2 px-3">From Department</th>
+                  <th className="py-2 px-3">School</th>
+                  <th className="py-2 px-3">Reason for Transfer</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-200 font-medium text-slate-800">
+                {incomingTransfers.map((st, idx) => (
+                  <tr key={`inc-ictc-${st.emisId || st.sNo}-${idx}`}>
+                    <td className="py-2 px-3 font-bold text-slate-900">{st.studentName}</td>
+                    <td className="py-2 px-3 font-mono font-bold">{st.emisId || '-'}</td>
+                    <td className="py-2 px-3 font-bold text-amber-900">{st.lineDept}</td>
+                    <td className="py-2 px-3">{st.school}</td>
+                    <td className="py-2 px-3 whitespace-normal break-words max-w-sm">
+                      {st.transferReason || '-'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl shadow-sm overflow-hidden space-y-4">

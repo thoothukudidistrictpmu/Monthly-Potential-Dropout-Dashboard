@@ -64,6 +64,8 @@ async function fetchSpreadsheetData(month = 'Nov 2026', forceRefresh = false) {
   if (/sep/i.test(month)) normalizedMonth = 'Sep 2026';
   else if (/oct/i.test(month)) normalizedMonth = 'Oct 2026';
   else if (/nov/i.test(month)) normalizedMonth = 'Nov 2026';
+  else if (/dec/i.test(month)) normalizedMonth = 'Dec 2026';
+  else if (/jan/i.test(month)) normalizedMonth = 'Jan 2027';
 
   const cacheKey = normalizedMonth;
 
@@ -264,7 +266,10 @@ app.post('/api/sheet-sync', async (req, res) => {
         if (/sep/i.test(month)) normalizedMonth = 'Sep 2026';
         else if (/oct/i.test(month)) normalizedMonth = 'Oct 2026';
         else if (/nov/i.test(month)) normalizedMonth = 'Nov 2026';
+        else if (/dec/i.test(month)) normalizedMonth = 'Dec 2026';
+        else if (/jan/i.test(month)) normalizedMonth = 'Jan 2027';
         delete cacheStore[normalizedMonth];
+        delete cacheStore[month];
       } else {
         Object.keys(cacheStore).forEach((k) => delete cacheStore[k]);
       }

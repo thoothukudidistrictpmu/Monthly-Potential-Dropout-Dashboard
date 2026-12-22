@@ -694,9 +694,7 @@ export function exportOverviewToExcel(
     'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE', 'ICTC Counsellors'
   ];
   const getDeptStudentsFallback = (d: string) =>
-    d === 'ICTC Counsellors'
-      ? allStudents.filter(s => s.lineDept === d || (s.counsellingBy || '').toLowerCase().includes('ictc') || /ictc/i.test(s.transferRequestDept || ''))
-      : allStudents.filter(s => s.lineDept === d);
+    allStudents.filter(s => s.lineDept === d);
   const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => {
     const ds = getDeptStudentsFallback(d);
     return {
@@ -933,9 +931,7 @@ export function exportOverviewToWord(
     'Fisheries Department', 'Revenue Department', 'DDRO', 'DSE', 'ICTC Counsellors'
   ];
   const getDeptStudentsWordFallback = (d: string) =>
-    d === 'ICTC Counsellors'
-      ? allStudents.filter(s => s.lineDept === d || (s.counsellingBy || '').toLowerCase().includes('ictc') || /ictc/i.test(s.transferRequestDept || ''))
-      : allStudents.filter(s => s.lineDept === d);
+    allStudents.filter(s => s.lineDept === d);
   const deptList = departments && departments.length > 0 ? departments : standardDeptNames.map(d => {
     const ds = getDeptStudentsWordFallback(d);
     return {

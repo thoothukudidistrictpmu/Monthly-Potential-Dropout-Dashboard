@@ -31,6 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   else if (/oct/i.test(month)) normalizedMonth = 'Oct 2026';
   else if (/nov/i.test(month)) normalizedMonth = 'Nov 2026';
   else if (/dec/i.test(month)) normalizedMonth = 'Dec 2026';
+  else if (/jan/i.test(month)) normalizedMonth = 'Jan 2027';
 
   try {
     const [{ tabs, availableMonths, departmentTabs }, creds] = await Promise.all([
